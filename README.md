@@ -36,3 +36,10 @@ cd backend && pip install -r requirements-dev.txt && python -m pytest
 ## First-time setup
 
 See `infra/README.md`.
+
+## Desktop apps
+
+`desktop/` is a small Tauri window around the live web app, so it is always up to date. The
+"Desktop apps" workflow builds a Mac DMG (Apple silicon and Intel) and a Windows installer on
+GitHub's runners and publishes them as the latest GitHub release. No Xcode is needed locally.
+The installers are not code-signed yet, so the first launch shows a one-time warning.

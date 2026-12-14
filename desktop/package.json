@@ -1,0 +1,12 @@
+{
+  "name": "cutline-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "icons": "tauri icon ../frontend/public/icon-512.png",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

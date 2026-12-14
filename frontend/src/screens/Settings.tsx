@@ -133,6 +133,15 @@ export function Settings({ connected, error, onSignOut }: Props) {
             browser menu and choose "Install app".
           </p>
         )}
+        {!install.installed && !/Android|iPhone|iPad/i.test(navigator.userAgent) && (
+          <p className="muted small">
+            Prefer a desktop app?{" "}
+            <a href="https://github.com/Lamo2real/ai-video-editor/releases/latest" target="_blank" rel="noreferrer">
+              Download Cutline for Mac or Windows
+            </a>
+            .
+          </p>
+        )}
       </div>
 
       <div className="settings-section">

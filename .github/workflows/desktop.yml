@@ -1,0 +1,88 @@
+name: Desktop apps
+
+on:
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "frontend/public/icon-512.png"]
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "frontend/public/icon-512.png"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            files: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - os: windows-latest
+            args: ""
+            files: desktop/src-tauri/target/release/bundle/nsis/*.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm ci
+      - run: npm run icons
+      - name: Build installer
+        shell: bash
+        run: |
+          if [ -n "${{ vars.APP_URL }}" ]; then
+            npx tauri build ${{ matrix.args }} --config "{\"build\":{\"frontendDist\":\"${{ vars.APP_URL }}\"}}"
+          else
+            npx tauri build ${{ matrix.args }}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutline-${{ matrix.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Name the files clearly
+        run: |
+          cd out
+          mv *.dmg Cutline-Mac.dmg
+          mv *.exe Cutline-Windows-Setup.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-v${{ github.run_number }}
+          name: Cutline desktop ${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Mac:** download Cutline-Mac.dmg, open it and drag Cutline to Applications. The first time, right-click Cutline and choose Open (the app is not signed with an Apple certificate yet).
+            **Windows:** download Cutline-Windows-Setup.exe and run it. If Windows SmartScreen warns, choose More info, then Run anyway.
+            The app always opens the newest version of Cutline, so you never need to update it.
+          files: |
+            out/Cutline-Mac.dmg
+            out/Cutline-Windows-Setup.exe
