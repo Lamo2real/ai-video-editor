@@ -13,9 +13,10 @@ variable "region" {
   default = "eu-north-1"
 }
 
-variable "github_repo" {
-  type    = string
-  default = "Lamo2real/ai-video-editor"
+variable "github_sub_prefixes" {
+  description = "OIDC subject prefixes GitHub may send: the immutable form (owner@id/repo@id) and the classic one."
+  type        = list(string)
+  default     = ["repo:Lamo2real@143636021/ai-video-editor@1496658430", "repo:Lamo2real/ai-video-editor"]
 }
 
 variable "create_oidc_provider" {
@@ -90,11 +91,13 @@ data "aws_iam_policy_document" "trust" {
       variable = "${local.oidc_url}:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only main (deploys) and pull requests (plans) of this one repository.
+    # Only main, the production environment (deploys) and pull requests (plans) of this repository.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${local.oidc_url}:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main", "repo:${var.github_repo}:pull_request"]
+      values = flatten([for p in var.github_sub_prefixes : [
+        "${p}:ref:refs/heads/main", "${p}:environment:production", "${p}:pull_request",
+      ]])
     }
   }
 }
