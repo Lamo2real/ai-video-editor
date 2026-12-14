@@ -49,7 +49,8 @@ def test_plan_falls_back_when_model_fails(monkeypatch):
     monkeypatch.setattr(planner, "ask_model", boom)
     clips = [{"id": "a", "duration": 3.0}]
     words = {"a": [{"text": "Amazing", "start": 0.2, "end": 0.8, "clipId": "a"}]}
-    edl, source = planner.plan(clips, words, {})
+    edl, source, caption = planner.plan(clips, words, {})
+    assert caption.startswith("Amazing")
     assert source == "fallback" and edl["segments"] and edl["captions"][0]["words"][0]["emphasis"]
 
 
@@ -93,3 +94,37 @@ def test_presignup_owner_then_allowlist(monkeypatch):
         auth.handler(ev, None)
     monkeypatch.setenv("ALLOWED_EMAILS", "me@example.com, other@example.com")
     assert auth.handler(ev, None) is ev
+
+
+def test_monetization_progress_and_estimates():
+    from cutline import monetization
+    out = {m["platform"]: m for m in monetization.evaluate({
+        "youtube": {"followers": 400, "followersPerDay": 10, "shortsViews90": 2_000_000, "watchHours365": 50},
+        "tiktok": {"followers": 12_000, "views30": 150_000},
+        "facebook": {"followers": 10}})}
+    yt = out["youtube"]
+    assert yt["status"] == "in_progress" and yt["estimate"] == "About 9 weeks at your current pace"
+    assert out["tiktok"]["status"] == "eligible"
+    assert out["instagram"]["status"] == "not_connected"
+    assert out["facebook"]["status"] == "invite_only"
+
+
+def test_oauth_callback_redirects_with_error(monkeypatch):
+    monkeypatch.setenv("APP_ORIGIN", "https://app.example")
+    ev = {"rawPath": "/api/oauth/youtube/callback", "queryStringParameters": {"error": "access_denied"},
+          "requestContext": {"http": {"method": "GET"}}}
+    r = api.handler(ev, None)
+    assert r["statusCode"] == 302 and r["headers"]["location"].startswith("https://app.example/#/settings?error=")
+
+
+def test_publish_requires_connection(monkeypatch):
+    project = {"id": "abcdef123456", "title": "T", "status": "ready", "clips": [], "edl": {}, "render": {"key": "k"}}
+    monkeypatch.setattr(api.store, "get", lambda uid, pid: project)
+    monkeypatch.setattr(api.social, "list_connections", lambda uid: [{"platform": "youtube", "status": "not_connected"}])
+    r = api.handler(_event("POST", "/projects/abcdef123456/publish", {"platforms": ["youtube"], "caption": "hi"}), None)
+    assert r["statusCode"] == 400 and "Settings" in json.loads(r["body"])["error"]
+
+
+def test_youtube_title_adds_shorts_tag():
+    from cutline import platforms
+    assert platforms._title("Soft lighting changes everything #home #decor") == "Soft lighting changes everything #Shorts"

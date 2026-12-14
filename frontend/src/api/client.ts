@@ -1,4 +1,4 @@
-import type { Api, Clip, Edl, Project } from "./types";
+import type { Api, Clip, Connection, Edl, Project } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -59,6 +59,13 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     startVoiceover: (id, contentType) => request("POST", `${p(id)}/voiceover`, { contentType }),
     completeVoiceover: (id) => request("POST", `${p(id)}/voiceover/complete`),
     deleteVoiceover: (id) => request("DELETE", `${p(id)}/voiceover`),
+    listConnections: async () => (await request<{ connections: Connection[] }>("GET", "/connections")).connections,
+    startConnection: (platform) => request("POST", `/connections/${encodeURIComponent(platform)}/start`),
+    disconnect: async (platform) =>
+      (await request<{ connections: Connection[] }>("DELETE", `/connections/${encodeURIComponent(platform)}`)).connections,
+    publish: (id, platforms, caption) => request("POST", `${p(id)}/publish`, { platforms, caption }),
+    getStats: () => request("GET", "/stats"),
+    getInsights: () => request("GET", "/insights"),
     upload: (url, file, contentType, onProgress) => xhrPut(url, file, contentType, onProgress),
   };
 }

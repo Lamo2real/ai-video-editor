@@ -141,8 +141,8 @@ def plan(event: dict) -> dict:
     words = _load_words(prefix, clips)
     c.s3().put_object(Bucket=c.MEDIA_BUCKET, Key=f"{prefix}/transcripts/words.json",
                       Body=json.dumps(words).encode(), ContentType="application/json")
-    edl, source = planner.plan(clips, words, _load_frames(prefix, clips), _insights(uid))
-    store.update(uid, pid, edl=edl, planSource=source)
+    edl, source, caption = planner.plan(clips, words, _load_frames(prefix, clips), _insights(uid))
+    store.update(uid, pid, edl=edl, planSource=source, suggestedCaption=caption)
     return {**event, "planSource": source}
 
 
@@ -192,7 +192,15 @@ def fail(event: dict) -> dict:
     return event
 
 
-TASKS = {"prepare": prepare, "check": check, "plan": plan, "render": do_render, "fail": fail}
+def _social(name):
+    def run(event):
+        from . import social
+        return getattr(social, name)(event)
+    return run
+
+
+TASKS = {"prepare": prepare, "check": check, "plan": plan, "render": do_render, "fail": fail,
+         "publish": _social("publish_task"), "collect_stats": _social("collect_all"), "learn": _social("learn_all")}
 
 
 def handler(event, _context):

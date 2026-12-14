@@ -40,7 +40,8 @@ House style (matches the creator's reference video):
 
 Return ONLY a JSON object, no prose:
 {"segments":[{"clipId":"...","in":0.0,"out":1.6,"zoom":{"from":1.0,"to":1.08,"x":0.5,"y":0.4},
-"sfx":null,"captionPosition":"lower","why":"few words"}],"emphasis":["word"],"hook":"one sentence"}
+"sfx":null,"captionPosition":"lower","why":"few words"}],"emphasis":["word"],"hook":"one sentence",
+"caption":"post caption: one curiosity-driven line in the creator's language, then 3 to 5 relevant hashtags"}
 Times are seconds in the source clip."""
 
 STOP = set("""a an the and or but if so to of in on at for with from by is are was were be been it its
@@ -125,8 +126,8 @@ def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> di
 
 
 def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
-         frames: dict[str, list[tuple[float, bytes]]], insights: str = "") -> tuple[dict, str]:
-    """Returns (normalized EDL, source) where source is "ai" or "fallback"."""
+         frames: dict[str, list[tuple[float, bytes]]], insights: str = "") -> tuple[dict, str, str]:
+    """Returns (normalized EDL, source, suggested caption); source is "ai" or "fallback"."""
     durations = {cl["id"]: cl["duration"] for cl in clips}
 
     def _with_ids(raw: dict) -> dict:
@@ -146,4 +147,8 @@ def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
                  if s.get("captionPosition") in ("upper", "middle", "lower")}
     all_words = [w for cl in clips for w in words_by_clip.get(cl["id"], [])]
     edl["captions"] = build_captions(edl["segments"], all_words, emphasis, positions)
-    return edl, source
+    caption = str(raw.get("caption") or "").strip()[:2000]
+    if not caption:
+        first = " ".join(w["text"] for w in all_words[:14]).strip()
+        caption = (first + (" ..." if len(all_words) > 14 else "")) if first else ""
+    return edl, source, caption

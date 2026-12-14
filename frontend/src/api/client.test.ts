@@ -40,3 +40,47 @@ describe("createHttpApi", () => {
     expect(body).toEqual({ filename: "IMG_0001.MOV", contentType: "video/quicktime", size: 3 });
   });
 });
+
+describe("createHttpApi, Phase 2", () => {
+  const setup = (body: unknown) => {
+    const fetchImpl = vi.fn(async () => json(200, body));
+    const api = createHttpApi("/api", async () => "t", fetchImpl as unknown as typeof fetch);
+    const call = (i = 0) => {
+      const [url, init] = fetchImpl.mock.calls[i] as unknown as [string, RequestInit];
+      return { url, method: init.method, body: init.body ? JSON.parse(String(init.body)) : undefined };
+    };
+    return { api, call };
+  };
+
+  it("lists connections", async () => {
+    const { api, call } = setup({ connections: [{ platform: "youtube", status: "connected" }] });
+    expect(await api.listConnections()).toEqual([{ platform: "youtube", status: "connected" }]);
+    expect(call()).toMatchObject({ url: "/api/connections", method: "GET" });
+  });
+
+  it("starts a connection and returns the authorize URL", async () => {
+    const { api, call } = setup({ authorizeUrl: "https://accounts.example/auth" });
+    expect(await api.startConnection("tiktok")).toEqual({ authorizeUrl: "https://accounts.example/auth" });
+    expect(call()).toMatchObject({ url: "/api/connections/tiktok/start", method: "POST" });
+  });
+
+  it("disconnects and returns the new list", async () => {
+    const { api, call } = setup({ connections: [] });
+    expect(await api.disconnect("instagram")).toEqual([]);
+    expect(call()).toMatchObject({ url: "/api/connections/instagram", method: "DELETE" });
+  });
+
+  it("publishes with platforms and caption", async () => {
+    const { api, call } = setup({ id: "p1", publications: [] });
+    await api.publish("p1", ["youtube", "tiktok"], "Hello #tag");
+    expect(call()).toEqual({ url: "/api/projects/p1/publish", method: "POST", body: { platforms: ["youtube", "tiktok"], caption: "Hello #tag" } });
+  });
+
+  it("reads stats and insights", async () => {
+    const { api, call } = setup({ text: "Short shots win", updatedAt: null });
+    expect(await api.getInsights()).toEqual({ text: "Short shots win", updatedAt: null });
+    expect(call()).toMatchObject({ url: "/api/insights", method: "GET" });
+    await api.getStats();
+    expect(call(1)).toMatchObject({ url: "/api/stats", method: "GET" });
+  });
+});

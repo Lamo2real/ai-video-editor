@@ -21,6 +21,11 @@ const PATHS = {
   logout: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10",
   install: "M12 3v12M7 10l5 5 5-5M5 21h14",
   alert: "M12 3l10 18H2L12 3zM12 10v5M12 18h.01",
+  chart: "M5 20v-9M12 20V5M19 20v-6M3 20h18",
+  sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5",
+  send: "M4 12l16-8-6 16-3-7-7-1z",
+  link: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1",
   redo: "M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5",
 } as const;
 

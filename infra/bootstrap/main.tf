@@ -124,7 +124,8 @@ data "aws_iam_policy_document" "deploy" {
     sid = "AppServices"
     actions = [
       "lambda:*", "states:*", "dynamodb:*", "apigateway:*", "cognito-idp:*",
-      "cloudfront:*", "logs:*", "cloudwatch:*", "budgets:*",
+      "cloudfront:*", "logs:*", "cloudwatch:*", "budgets:*", "ssm:*", "scheduler:*", "events:*",
+      "sqs:*", "sns:*", "kms:Describe*", "kms:List*", "acm:*", "xray:*",
     ]
     resources = ["*"]
     condition {

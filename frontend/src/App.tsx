@@ -1,12 +1,45 @@
 import { useState } from "react";
 import { useServices } from "./services";
-import { useRoute, go } from "./router";
+import { useRoute, go, href, type Route } from "./router";
 import { AuthScreen } from "./screens/AuthScreen";
 import { Home } from "./screens/Home";
 import { ProjectFlow } from "./screens/ProjectFlow";
+import { Settings } from "./screens/Settings";
+import { Stats } from "./screens/Stats";
 import { InstallPrompt } from "./components/InstallPrompt";
-import { IconButton } from "./components/ui";
+import { Icon, type IconName } from "./components/Icon";
 import { isMock } from "./config";
+
+const NAV: { route: Route; label: string; icon: IconName; match: Route["name"][] }[] = [
+  { route: { name: "home" }, label: "Videos", icon: "film", match: ["home", "project"] },
+  { route: { name: "stats" }, label: "Stats", icon: "chart", match: ["stats"] },
+  { route: { name: "settings" }, label: "Settings", icon: "sliders", match: ["settings"] },
+];
+
+function Nav({ current, className }: { current: Route["name"]; className: string }) {
+  return (
+    <nav className={className} aria-label="Main">
+      {NAV.map((item) => {
+        const active = item.match.includes(current);
+        return (
+          <a
+            key={item.label}
+            href={href(item.route)}
+            aria-current={active ? "page" : undefined}
+            className={`nav-item ${active ? "is-active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              go(item.route);
+            }}
+          >
+            <Icon name={item.icon} size={20} />
+            <span>{item.label}</span>
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 
 export function App() {
   const { auth } = useServices();
@@ -14,6 +47,12 @@ export function App() {
   const route = useRoute();
 
   if (!signedIn) return <AuthScreen onSignedIn={() => setSignedIn(true)} />;
+
+  const signOut = () => {
+    auth.signOut();
+    setSignedIn(false);
+    go({ name: "home" });
+  };
 
   return (
     <div className="shell">
@@ -27,20 +66,15 @@ export function App() {
         </a>
         {isMock && <span className="mock-tag">Demo data</span>}
         <span className="topbar-spacer" />
-        <span className="who" title={auth.email ?? ""}>{auth.email}</span>
-        <IconButton
-          icon="logout"
-          label="Sign out"
-          onClick={() => {
-            auth.signOut();
-            setSignedIn(false);
-            go({ name: "home" });
-          }}
-        />
+        <Nav current={route.name} className="nav-top" />
       </header>
       <main className="page">
-        {route.name === "home" ? <Home /> : <ProjectFlow key={route.id} id={route.id} />}
+        {route.name === "home" && <Home />}
+        {route.name === "project" && <ProjectFlow key={route.id} id={route.id} />}
+        {route.name === "stats" && <Stats />}
+        {route.name === "settings" && <Settings connected={route.connected} error={route.error} onSignOut={signOut} />}
       </main>
+      <Nav current={route.name} className="nav-bottom" />
       <InstallPrompt />
     </div>
   );

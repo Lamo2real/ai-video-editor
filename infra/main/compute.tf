@@ -82,7 +82,11 @@ resource "aws_lambda_function" "api" {
   s3_bucket     = aws_s3_object.api_zip.bucket
   s3_key        = aws_s3_object.api_zip.key
   environment {
-    variables = merge(local.common_env, { STATE_MACHINE_ARN = aws_sfn_state_machine.pipeline.arn })
+    variables = merge(local.common_env, {
+      STATE_MACHINE_ARN = aws_sfn_state_machine.pipeline.arn
+      APP_ORIGIN        = local.app_origin
+      WORKER_FUNCTION   = aws_lambda_function.worker.function_name
+    })
   }
   depends_on = [aws_cloudwatch_log_group.api]
 }

@@ -54,7 +54,65 @@ export type Project = {
   edl: Edl | null;
   render: { url: string; downloadUrl: string; posterUrl: string; duration: number; renderedAt: string } | null;
   voiceover: { url: string } | null;
+  suggestedCaption?: string | null;
+  publications?: Publication[];
 };
+
+// ---- Phase 2: publishing, stats, monetization -----------------------------------------------------
+
+export type Platform = "youtube" | "instagram" | "facebook" | "tiktok";
+export const PLATFORMS: Platform[] = ["youtube", "instagram", "facebook", "tiktok"];
+
+export type Connection = {
+  platform: Platform;
+  status: "connected" | "not_connected" | "needs_setup";
+  accountName: string | null;
+  connectedAt: string | null;
+  note: string | null;
+};
+
+export type Counts = { views: number; likes: number; comments: number; shares: number };
+
+export type Publication = {
+  platform: Platform;
+  status: "queued" | "publishing" | "published" | "sent_to_drafts" | "failed";
+  url: string | null;
+  error: string | null;
+  publishedAt: string | null;
+  stats: Counts | null;
+};
+
+export type Monetization = {
+  platform: Platform;
+  program: string;
+  status: "eligible" | "in_progress" | "invite_only" | "not_connected";
+  requirements: { label: string; current: number | null; target: number; unit: string; met: boolean }[];
+  estimate: string | null;
+  note: string | null;
+  sourceUrl: string;
+  checkedAt: string;
+};
+
+export type StatsVideo = {
+  projectId: string;
+  title: string;
+  posterUrl: string;
+  publishedAt: string;
+  totals: Counts;
+  engagementRate: number;
+  platforms: { platform: Platform; url: string | null; counts: Counts }[];
+};
+
+export type Stats = {
+  updatedAt: string | null;
+  periods: { thisMonth: Counts; thisYear: Counts; allTime: Counts };
+  platforms: { platform: Platform; connected: boolean; followers: number | null; allTime: Counts }[];
+  daily: { date: string; views: number }[];
+  videos: StatsVideo[];
+  monetization: Monetization[];
+};
+
+export type Insights = { text: string; updatedAt: string | null };
 
 export interface Api {
   listProjects(): Promise<Project[]>;
@@ -72,6 +130,12 @@ export interface Api {
   startVoiceover(id: string, contentType: string): Promise<{ uploadUrl: string }>;
   completeVoiceover(id: string): Promise<Project>;
   deleteVoiceover(id: string): Promise<Project>;
+  listConnections(): Promise<Connection[]>;
+  startConnection(platform: Platform): Promise<{ authorizeUrl: string }>;
+  disconnect(platform: Platform): Promise<Connection[]>;
+  publish(id: string, platforms: Platform[], caption: string): Promise<Project>;
+  getStats(): Promise<Stats>;
+  getInsights(): Promise<Insights>;
   /** Uploads a file to a presigned URL. Mock mode keeps it in memory. */
   upload(url: string, file: Blob, contentType: string, onProgress: (fraction: number) => void): Promise<void>;
 }

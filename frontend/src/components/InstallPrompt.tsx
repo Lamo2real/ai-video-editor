@@ -16,22 +16,49 @@ export function isInstalled() {
 }
 
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const IOS_HELP = 'Tap the Share button in Safari, then choose "Add to Home Screen".';
+
+// The browser fires this once, early; keep it for whichever screen offers the install.
+let savedEvent: BeforeInstallPromptEvent | null = null;
+const listeners = new Set<() => void>();
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  savedEvent = e as BeforeInstallPromptEvent;
+  listeners.forEach((l) => l());
+});
+
+/** Shared install state: whether the browser can install, and the action that does it. */
+export function useInstall() {
+  const [event, setEvent] = useState<BeforeInstallPromptEvent | null>(savedEvent);
+  const [showIosHelp, setShowIosHelp] = useState(false);
+  useEffect(() => {
+    const on = () => setEvent(savedEvent);
+    listeners.add(on);
+    return () => void listeners.delete(on);
+  }, []);
+  const installed = isInstalled();
+  return {
+    installed,
+    canInstall: !installed && (Boolean(event) || isIos()),
+    help: showIosHelp ? IOS_HELP : null,
+    async install() {
+      if (event) {
+        await event.prompt();
+        savedEvent = null;
+        setEvent(null);
+        return true;
+      }
+      setShowIosHelp(true);
+      return false;
+    },
+  };
+}
 
 export function InstallPrompt() {
-  const [event, setEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const { canInstall, help, install } = useInstall();
   const [dismissed, setDismissed] = useState(() => localStorage.getItem("cutline.installDismissed") === "1");
-  const [showIosHelp, setShowIosHelp] = useState(false);
 
-  useEffect(() => {
-    const on = (e: Event) => {
-      e.preventDefault();
-      setEvent(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", on);
-    return () => window.removeEventListener("beforeinstallprompt", on);
-  }, []);
-
-  if (isInstalled() || dismissed || (!event && !isIos())) return null;
+  if (!canInstall || dismissed) return null;
 
   const close = () => {
     localStorage.setItem("cutline.installDismissed", "1");
@@ -43,20 +70,12 @@ export function InstallPrompt() {
       <Icon name="install" />
       <div className="install-text">
         <strong>Put Cutline on your home screen</strong>
-        {showIosHelp ? (
-          <span>Tap the Share button in Safari, then choose "Add to Home Screen".</span>
-        ) : (
-          <span>It opens like a normal app, full screen.</span>
-        )}
+        <span>{help ?? "It opens like a normal app, full screen."}</span>
       </div>
       <button
         className="btn btn-secondary btn-md"
         onClick={async () => {
-          if (event) {
-            await event.prompt();
-            setEvent(null);
-            close();
-          } else setShowIosHelp(true);
+          if (await install()) close();
         }}
       >
         Install

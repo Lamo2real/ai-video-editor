@@ -6,10 +6,11 @@ import json
 import logging
 import os
 import re
+import urllib.parse
 from datetime import datetime, timezone
 
 from . import common as c
-from . import store
+from . import platforms, social, store
 from .edl import EdlError, normalize
 
 log = logging.getLogger()
@@ -223,7 +224,82 @@ def voiceover_delete(uid, _e, pid):
     return store.public(p)
 
 
+def _origin() -> str:
+    return os.environ.get("APP_ORIGIN", "")
+
+
+def _redirect_uri(platform: str) -> str:
+    return f"{_origin()}/api/oauth/{platform}/callback"
+
+
+def _platform(name: str) -> str:
+    if name not in platforms.PLATFORMS:
+        raise HttpError(404, "Unknown platform.")
+    return name
+
+
+def connections(uid, _e):
+    return {"connections": social.list_connections(uid)}
+
+
+def connect_start(uid, _e, platform):
+    try:
+        return {"authorizeUrl": social.start_login(uid, _platform(platform), _redirect_uri(platform))}
+    except ValueError as err:
+        raise HttpError(400, str(err))
+
+
+def disconnect(uid, _e, platform):
+    social.delete_conn(uid, platforms.PROVIDER[_platform(platform)])
+    return {"connections": social.list_connections(uid)}
+
+
+def publish(uid, e, pid):
+    p = _project(uid, pid)
+    if not p.get("render"):
+        raise HttpError(400, "Make the video first.")
+    b = _body(e)
+    wanted = [x for x in dict.fromkeys(b.get("platforms") or []) if x in platforms.PLATFORMS]
+    if not wanted:
+        raise HttpError(400, "Pick at least one place to post.")
+    connected = {x["platform"] for x in social.list_connections(uid) if x["status"] == "connected"}
+    missing = [x for x in wanted if x not in connected]
+    if missing:
+        raise HttpError(400, f"Connect {', '.join(m.title() for m in missing)} in Settings first.")
+    busy = [x["platform"] for x in (p.get("publications") or []) if x["status"] in ("queued", "publishing")]
+    if set(busy) & set(wanted):
+        raise HttpError(409, "That video is already being posted.")
+    caption = str(b.get("caption") or "")[:2200]
+    return store.public(social.queue_publish(uid, p, wanted, caption))
+
+
+def stats(uid, _e):
+    return social.stats_for(uid)
+
+
+def insights(uid, _e):
+    return social.insights(uid)
+
+
+def oauth_callback(event, platform):
+    """Public route: the platform sends the browser back here after login."""
+    q = event.get("queryStringParameters") or {}
+    target = f"{_origin()}/#/settings"
+    try:
+        if q.get("error") or not q.get("code") or not q.get("state"):
+            raise ValueError(q.get("error_description") or "The login was cancelled.")
+        done = social.finish_login(q["state"], q["code"], _redirect_uri)
+        location = f"{target}?connected={done}"
+    except ValueError as err:
+        location = f"{target}?error={urllib.parse.quote(str(err)[:160])}"
+    except Exception:  # noqa: BLE001
+        log.exception("oauth callback failed for %s", platform)
+        location = f"{target}?error={urllib.parse.quote('Connecting failed. Please try again.')}"
+    return {"statusCode": 302, "headers": {"location": location, "cache-control": "no-store"}, "body": ""}
+
+
 ID = r"([a-f0-9]{12})"
+PLATFORM = r"(youtube|instagram|facebook|tiktok)"
 ROUTES = [
     ("GET", r"/projects", list_projects),
     ("POST", r"/projects", create_project),
@@ -240,12 +316,21 @@ ROUTES = [
     ("POST", rf"/projects/{ID}/voiceover", voiceover_upload),
     ("POST", rf"/projects/{ID}/voiceover/complete", voiceover_complete),
     ("DELETE", rf"/projects/{ID}/voiceover", voiceover_delete),
+    ("POST", rf"/projects/{ID}/publish", publish),
+    ("GET", r"/connections", connections),
+    ("POST", rf"/connections/{PLATFORM}/start", connect_start),
+    ("DELETE", rf"/connections/{PLATFORM}", disconnect),
+    ("GET", r"/stats", stats),
+    ("GET", r"/insights", insights),
 ]
 
 
 def handler(event, _context):
     method = event["requestContext"]["http"]["method"]
     path = re.sub(r"^/api", "", event.get("rawPath", "")).rstrip("/") or "/"
+    cb = re.fullmatch(rf"/oauth/{PLATFORM}/callback", path)
+    if cb and method == "GET":
+        return oauth_callback(event, cb.group(1))
     try:
         uid = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
         for m, pattern, fn in ROUTES:
