@@ -1,0 +1,3 @@
+# Runtime deps bundled into the Lambda zips (boto3 is provided by the Lambda runtime but pinned for tests).
+anthropic[bedrock]>=2.20,<3
+imageio-ffmpeg==0.6.0

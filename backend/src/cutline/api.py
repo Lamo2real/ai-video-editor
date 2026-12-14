@@ -1,0 +1,260 @@
+"""HTTP API Lambda (API Gateway HTTP API, payload v2, Cognito JWT authorizer). See docs/API.md."""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import re
+from datetime import datetime, timezone
+
+from . import common as c
+from . import store
+from .edl import EdlError, normalize
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+
+VIDEO_TYPES = re.compile(r"^video/[\w.+-]+$")
+AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg"}
+MAX_CLIP_BYTES = 4 * 1024 ** 3
+MAX_CLIPS = 40
+
+
+class HttpError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def _resp(status: int, body) -> dict:
+    return {"statusCode": status, "headers": {"content-type": "application/json", "cache-control": "no-store"},
+            "body": json.dumps(body)}
+
+
+def _body(event) -> dict:
+    raw = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise HttpError(400, "The request was not valid JSON.")
+    if not isinstance(data, dict):
+        raise HttpError(400, "The request was not valid JSON.")
+    return data
+
+
+def _project(uid: str, pid: str) -> dict:
+    p = store.get(uid, pid)
+    if not p:
+        raise HttpError(404, "This video no longer exists.")
+    return p
+
+
+STALE_SECONDS = 75 * 60
+
+
+def _not_busy(p: dict) -> None:
+    if p["status"] != "processing":
+        return
+    # The pipeline times out after an hour; a project stuck longer than that is treated as failed.
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(p["updatedAt"].replace("Z", "+00:00"))).total_seconds()
+    if age < STALE_SECONDS:
+        raise HttpError(409, "The video is still being made. Wait until it is finished.")
+
+
+def _start(uid: str, p: dict, mode: str, stage: str) -> dict:
+    p = store.update(uid, p["id"], status="processing", stage=stage, error=None)
+    c.sfn().start_execution(
+        stateMachineArn=c.STATE_MACHINE_ARN,
+        name=f"{p['id']}-{mode}-{c.new_id()}",
+        input=json.dumps({"userId": uid, "projectId": p["id"], "mode": mode}),
+    )
+    return p
+
+
+# ---- handlers -------------------------------------------------------------------------------------
+
+def list_projects(uid, _e):
+    return {"projects": [store.public(p) for p in store.list_for(uid)]}
+
+
+def create_project(uid, e):
+    title = str(_body(e).get("title") or "").strip() or "Untitled video"
+    return store.public(store.create(uid, title))
+
+
+def get_project(uid, _e, pid):
+    return store.public(_project(uid, pid))
+
+
+def patch_project(uid, e, pid):
+    _project(uid, pid)
+    title = str(_body(e).get("title") or "").strip()
+    if not title:
+        raise HttpError(400, "Give the video a name.")
+    return store.public(store.update(uid, pid, title=title[:120]))
+
+
+def delete_project(uid, _e, pid):
+    _not_busy(_project(uid, pid))
+    store.delete(uid, pid)
+    return {"ok": True}
+
+
+def add_clip(uid, e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    b = _body(e)
+    ctype = str(b.get("contentType") or "")
+    if not VIDEO_TYPES.match(ctype):
+        raise HttpError(400, "Only video files can be added.")
+    if int(b.get("size") or 0) > MAX_CLIP_BYTES:
+        raise HttpError(400, "That clip is larger than 4 GB.")
+    if len(p["clips"]) >= MAX_CLIPS:
+        raise HttpError(400, f"A video can have at most {MAX_CLIPS} clips.")
+    filename = os.path.basename(str(b.get("filename") or "clip"))[:120]
+    ext = os.path.splitext(filename)[1].lower()
+    ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".mp4"
+    cid = c.new_id()
+    key = f"{store.media_prefix(uid, pid)}/clips/{cid}{ext}"
+    clip = {"id": cid, "filename": filename, "order": max([x["order"] for x in p["clips"]], default=-1) + 1,
+            "status": "pending", "duration": None, "key": key, "contentType": ctype}
+    store.update(uid, pid, clips=p["clips"] + [clip])
+    public_clip = {k: clip[k] for k in ("id", "filename", "order", "status", "duration")} | {"url": None}
+    return {"clip": public_clip, "uploadUrl": c.presign_put(key, ctype)}
+
+
+def complete_clip(uid, e, pid, cid):
+    p = _project(uid, pid)
+    clip = next((x for x in p["clips"] if x["id"] == cid), None)
+    if not clip:
+        raise HttpError(404, "That clip is gone.")
+    try:
+        c.s3().head_object(Bucket=c.MEDIA_BUCKET, Key=clip["key"])
+    except Exception:  # noqa: BLE001
+        raise HttpError(400, "The upload did not finish. Try adding the clip again.")
+    clip["status"] = "uploaded"
+    dur = _body(e).get("duration")
+    if isinstance(dur, (int, float)) and 0 < dur < 3600:
+        clip["duration"] = round(float(dur), 3)
+    return store.public(store.update(uid, pid, clips=p["clips"]))
+
+
+def order_clips(uid, e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    ids = _body(e).get("clipIds") or []
+    by_id = {x["id"]: x for x in p["clips"]}
+    if sorted(ids) != sorted(by_id):
+        raise HttpError(400, "The clip list is out of date. Reload and try again.")
+    for i, cid in enumerate(ids):
+        by_id[cid]["order"] = i
+    return store.public(store.update(uid, pid, clips=[by_id[i] for i in ids]))
+
+
+def delete_clip(uid, _e, pid, cid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    clip = next((x for x in p["clips"] if x["id"] == cid), None)
+    if clip:
+        c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=clip["key"])
+    rest = sorted([x for x in p["clips"] if x["id"] != cid], key=lambda x: x["order"])
+    for i, x in enumerate(rest):
+        x["order"] = i
+    return store.public(store.update(uid, pid, clips=rest))
+
+
+def generate(uid, _e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    if not any(x["status"] == "uploaded" for x in p["clips"]):
+        raise HttpError(400, "Add at least one clip first.")
+    return store.public(_start(uid, p, "generate", "transcribing"))
+
+
+def save_edl(uid, e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    durations = {x["id"]: x.get("duration") for x in p["clips"] if x["status"] == "uploaded"}
+    try:
+        edl = normalize(_body(e).get("edl"), durations)
+    except EdlError as err:
+        raise HttpError(400, str(err))
+    return store.public(store.update(uid, pid, edl=edl))
+
+
+def render_now(uid, _e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    if not p.get("edl"):
+        raise HttpError(400, "Make the video first.")
+    return store.public(_start(uid, p, "render", "rendering"))
+
+
+def voiceover_upload(uid, e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    ctype = str(_body(e).get("contentType") or "").split(";")[0].strip()
+    if ctype not in AUDIO_TYPES:
+        raise HttpError(400, "That recording format is not supported.")
+    key = f"{store.media_prefix(uid, pid)}/voiceover/{c.new_id()}"
+    store.update(uid, pid, pendingVoiceover={"key": key})
+    return {"uploadUrl": c.presign_put(key, ctype)}
+
+
+def voiceover_complete(uid, _e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    pending = p.get("pendingVoiceover")
+    if not pending or not p.get("edl"):
+        raise HttpError(400, "Record the voiceover first.")
+    p = store.update(uid, pid, voiceover=pending, pendingVoiceover=None)
+    return store.public(_start(uid, p, "voiceover", "voiceover"))
+
+
+def voiceover_delete(uid, _e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    p = store.update(uid, pid, voiceover=None)
+    if p.get("edl"):
+        p = _start(uid, p, "render", "rendering")
+    return store.public(p)
+
+
+ID = r"([a-f0-9]{12})"
+ROUTES = [
+    ("GET", r"/projects", list_projects),
+    ("POST", r"/projects", create_project),
+    ("GET", rf"/projects/{ID}", get_project),
+    ("PATCH", rf"/projects/{ID}", patch_project),
+    ("DELETE", rf"/projects/{ID}", delete_project),
+    ("POST", rf"/projects/{ID}/clips", add_clip),
+    ("PUT", rf"/projects/{ID}/clips/order", order_clips),
+    ("POST", rf"/projects/{ID}/clips/{ID}/complete", complete_clip),
+    ("DELETE", rf"/projects/{ID}/clips/{ID}", delete_clip),
+    ("POST", rf"/projects/{ID}/generate", generate),
+    ("PUT", rf"/projects/{ID}/edl", save_edl),
+    ("POST", rf"/projects/{ID}/render", render_now),
+    ("POST", rf"/projects/{ID}/voiceover", voiceover_upload),
+    ("POST", rf"/projects/{ID}/voiceover/complete", voiceover_complete),
+    ("DELETE", rf"/projects/{ID}/voiceover", voiceover_delete),
+]
+
+
+def handler(event, _context):
+    method = event["requestContext"]["http"]["method"]
+    path = re.sub(r"^/api", "", event.get("rawPath", "")).rstrip("/") or "/"
+    try:
+        uid = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
+        for m, pattern, fn in ROUTES:
+            match = re.fullmatch(pattern, path)
+            if match and m == method:
+                return _resp(200, fn(uid, event, *match.groups()))
+        raise HttpError(404, "Not found.")
+    except HttpError as err:
+        return _resp(err.status, {"error": err.message})
+    except Exception:  # noqa: BLE001
+        log.exception("unhandled error on %s %s", method, path)
+        return _resp(500, {"error": "Something went wrong. Please try again."})
