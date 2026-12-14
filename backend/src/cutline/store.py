@@ -97,4 +97,7 @@ def public(p: dict) -> dict:
         "id": p["id"], "title": p["title"], "status": p["status"], "stage": p.get("stage"),
         "error": p.get("error"), "createdAt": p["createdAt"], "updatedAt": p["updatedAt"],
         "clips": out_clips, "edl": p.get("edl"), "render": render, "voiceover": voiceover,
+        "suggestedCaption": p.get("caption") or p.get("suggestedCaption"),
+        "publications": [{k: x.get(k) for k in ("platform", "status", "url", "error", "publishedAt", "stats")}
+                         for x in (p.get("publications") or [])],
     }

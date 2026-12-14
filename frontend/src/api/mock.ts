@@ -1,5 +1,6 @@
 // In-memory backend for VITE_MOCK=1, so the whole flow can be clicked through without AWS.
-import type { Api, Caption, Clip, Edl, Project, Segment } from "./types";
+import type { Api, Caption, Clip, Connection, Counts, Edl, Platform, Project, Segment, Stats } from "./types";
+import { PLATFORMS } from "./types";
 import { ApiError } from "./client";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -86,7 +87,178 @@ export function createMockApi(): Api {
     p.updatedAt = now();
   }
 
+  // ---- Phase 2 -------------------------------------------------------------------------------------
+  const ACCOUNT: Record<Platform, string> = { youtube: "Cutline Demo", instagram: "@cutline.demo", facebook: "Cutline Demo", tiktok: "@cutlinedemo" };
+  const NOTES: Partial<Record<Platform, string>> = {
+    tiktok: "Videos go to your TikTok inbox as drafts. Open TikTok to post them.",
+    instagram: "Needs an Instagram Professional account linked to a Facebook Page.",
+  };
+  const connections = new Map<Platform, Connection>(
+    PLATFORMS.map((platform) => [platform, {
+      platform, accountName: null, connectedAt: null, note: NOTES[platform] ?? null,
+      status: platform === "youtube" ? "connected" : platform === "facebook" ? "needs_setup" : "not_connected",
+    } as Connection]),
+  );
+  const yt = connections.get("youtube")!;
+  yt.accountName = ACCOUNT.youtube;
+  yt.connectedAt = new Date(Date.now() - 20 * 86400000).toISOString();
+  const listConn = () => PLATFORMS.map((p) => clone(connections.get(p)!));
+
+  function setConnected(platform: Platform, on: boolean) {
+    const c = connections.get(platform)!;
+    if (c.status === "needs_setup") return;
+    c.status = on ? "connected" : "not_connected";
+    c.accountName = on ? ACCOUNT[platform] : null;
+    c.connectedAt = on ? now() : null;
+  }
+
+  async function runPublish(id: string, platforms: Platform[]) {
+    const p = get(id);
+    await wait(1500);
+    for (const pub of p.publications!) if (platforms.includes(pub.platform)) pub.status = "publishing";
+    for (const platform of platforms) {
+      await wait(1800);
+      const pub = p.publications!.find((x) => x.platform === platform)!;
+      if (platform === "tiktok") {
+        pub.status = "sent_to_drafts";
+      } else {
+        pub.status = "published";
+        pub.url = `https://example.com/${platform}/${uid()}`;
+        pub.publishedAt = now();
+        pub.stats = { views: 0, likes: 0, comments: 0, shares: 0 };
+      }
+      p.updatedAt = now();
+    }
+  }
+
+  function counts(views: number, rate = 0.06): Counts {
+    return { views, likes: Math.round(views * rate), comments: Math.round(views * rate * 0.12), shares: Math.round(views * rate * 0.2) };
+  }
+
+  function buildStats(): Stats {
+    const connected = PLATFORMS.filter((p) => connections.get(p)!.status === "connected");
+    const daily = Array.from({ length: 90 }, (_, i) => {
+      const d = new Date(Date.now() - (89 - i) * 86400000);
+      const wave = 600 + 450 * Math.sin(i / 6) + i * 28 + (i % 17 === 0 ? 3200 : 0);
+      return { date: d.toISOString().slice(0, 10), views: connected.length ? Math.max(0, Math.round(wave)) : 0 };
+    });
+    const sum = (n: number) => daily.slice(-n).reduce((s, d) => s + d.views, 0);
+    const followers: Record<Platform, number> = { youtube: 812, instagram: 2310, facebook: 140, tiktok: 6450 };
+    const posted = [...projects.values()].filter((p) => p.publications?.some((x) => x.status === "published"));
+    const demoVideos = [
+      { title: "5 apartment essentials", views: 48200, rate: 0.081 },
+      { title: "Desk setup tour", views: 21900, rate: 0.064 },
+      { title: "Morning coffee routine", views: 9300, rate: 0.052 },
+    ];
+    const videos = [
+      ...posted.map((p) => ({ title: p.title, id: p.id, poster: p.render?.posterUrl ?? "", views: 120, rate: 0.05 })),
+      ...demoVideos.map((v, i) => ({ ...v, id: `demo${i}`, poster: "" })),
+    ].map((v, i) => {
+      const per = connected.map((platform, j) => ({
+        platform, url: `https://example.com/${platform}/${v.id}`, counts: counts(Math.round(v.views / (j + 1.6)), v.rate),
+      }));
+      const totals = per.reduce<Counts>((t, x) => ({
+        views: t.views + x.counts.views, likes: t.likes + x.counts.likes,
+        comments: t.comments + x.counts.comments, shares: t.shares + x.counts.shares,
+      }), { views: 0, likes: 0, comments: 0, shares: 0 });
+      return {
+        projectId: v.id, title: v.title, posterUrl: v.poster,
+        publishedAt: new Date(Date.now() - (i + 1) * 9 * 86400000).toISOString(),
+        totals, engagementRate: totals.views ? (totals.likes + totals.comments + totals.shares) / totals.views : 0,
+        platforms: per,
+      };
+    }).sort((a, b) => b.totals.views - a.totals.views);
+    const all = sum(90) * 3;
+    const isOn = (p: Platform) => connections.get(p)!.status === "connected";
+    return {
+      updatedAt: connected.length ? new Date(Date.now() - 3 * 3600000).toISOString() : null,
+      periods: { thisMonth: counts(sum(14)), thisYear: counts(sum(90)), allTime: counts(all) },
+      platforms: PLATFORMS.map((platform) => ({
+        platform, connected: isOn(platform), followers: isOn(platform) ? followers[platform] : null,
+        allTime: counts(isOn(platform) ? Math.round(all / Math.max(1, connected.length)) : 0),
+      })),
+      daily,
+      videos: connected.length ? videos : [],
+      monetization: [
+        {
+          platform: "youtube", program: "YouTube Partner Program (Shorts)", status: isOn("youtube") ? "in_progress" : "not_connected",
+          requirements: [
+            { label: "Subscribers", current: isOn("youtube") ? 812 : null, target: 1000, unit: "subscribers", met: false },
+            { label: "Shorts views, last 90 days", current: isOn("youtube") ? 2_400_000 : null, target: 10_000_000, unit: "views", met: false },
+          ],
+          estimate: isOn("youtube") ? "About 7 months at your current pace" : null,
+          note: "A lower tier for fan funding opens at 500 subscribers and 3 million Shorts views in 90 days.",
+          sourceUrl: "https://support.google.com/youtube/answer/72851", checkedAt: "2026-12-14",
+        },
+        {
+          platform: "tiktok", program: "Creator Rewards Program", status: isOn("tiktok") ? "in_progress" : "not_connected",
+          requirements: [
+            { label: "Followers", current: isOn("tiktok") ? 6450 : null, target: 10000, unit: "followers", met: false },
+            { label: "Views, last 30 days", current: isOn("tiktok") ? 141_000 : null, target: 100_000, unit: "views", met: true },
+          ],
+          estimate: isOn("tiktok") ? "About 3 months at your current pace" : null,
+          note: "Only videos longer than 1 minute earn money.",
+          sourceUrl: "https://www.tiktok.com/creator-academy", checkedAt: "2026-12-14",
+        },
+        {
+          platform: "instagram", program: "Gifts on Reels", status: isOn("instagram") ? "eligible" : "not_connected",
+          requirements: [{ label: "Followers", current: isOn("instagram") ? 2310 : null, target: 500, unit: "followers", met: isOn("instagram") }],
+          estimate: null, note: "Subscriptions open at 10,000 followers.",
+          sourceUrl: "https://help.instagram.com/", checkedAt: "2026-12-14",
+        },
+        {
+          platform: "facebook", program: "Content Monetization", status: "invite_only", requirements: [],
+          estimate: null, note: "Meta invites creators. There is no follower number to reach. Keep posting original Reels.",
+          sourceUrl: "https://www.facebook.com/business/help", checkedAt: "2026-12-14",
+        },
+      ],
+    };
+  }
+
   return {
+    async listConnections() {
+      await wait(200);
+      return listConn();
+    },
+    async startConnection(platform) {
+      await wait(300);
+      const c = connections.get(platform)!;
+      if (c.status === "needs_setup") throw new ApiError("This platform is not set up yet.", 400);
+      // Mock "login": pretend the user approved, then come straight back to Settings.
+      setConnected(platform, true);
+      if (platform === "instagram" || platform === "facebook") setConnected(platform === "instagram" ? "facebook" : "instagram", true);
+      return { authorizeUrl: `${location.pathname}#/settings?connected=${platform}` };
+    },
+    async disconnect(platform) {
+      await wait(250);
+      setConnected(platform, false);
+      return listConn();
+    },
+    async publish(id, platforms, caption) {
+      const p = get(id);
+      if (!p.render) throw new ApiError("Make the video first.", 400);
+      if (!platforms.length) throw new ApiError("Pick at least one account.", 400);
+      p.suggestedCaption = caption;
+      const others = (p.publications ?? []).filter((x) => !platforms.includes(x.platform));
+      p.publications = [
+        ...others,
+        ...platforms.map((platform) => ({ platform, status: "queued" as const, url: null, error: null, publishedAt: null, stats: null })),
+      ];
+      void runPublish(id, platforms);
+      await wait(150);
+      return touch(p);
+    },
+    async getStats() {
+      await wait(400);
+      return buildStats();
+    },
+    async getInsights() {
+      await wait(200);
+      return {
+        text: "Your best videos open with the finished result in the first second, keep shots near 1.5 seconds, and put the product name on screen in big letters. Videos with a punch-in on the main point kept people watching 20% longer.",
+        updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+      };
+    },
     async listProjects() {
       await wait(250);
       return [...projects.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
@@ -96,6 +268,7 @@ export function createMockApi(): Api {
       const p: Project = {
         id: uid(), title, status: "draft", stage: null, error: null,
         createdAt: now(), updatedAt: now(), clips: [], edl: null, render: null, voiceover: null,
+        suggestedCaption: null, publications: [],
       };
       projects.set(p.id, p);
       return clone(p);
@@ -153,7 +326,10 @@ export function createMockApi(): Api {
     async generate(id) {
       const p = get(id);
       if (!p.clips.some((c) => c.status === "uploaded")) throw new ApiError("Add at least one clip first.", 400);
-      void process(id, ["transcribing", "planning", "rendering"], (q) => (q.edl = buildEdl(q)));
+      void process(id, ["transcribing", "planning", "rendering"], (q) => {
+        q.edl = buildEdl(q);
+        q.suggestedCaption = "The 5 things I would never live without in my apartment. Number 3 changed everything.\n\n#apartment #homesetup #minimalism";
+      });
       await wait(50);
       return clone(get(id));
     },
