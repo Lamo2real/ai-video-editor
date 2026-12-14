@@ -11,7 +11,7 @@ if aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].A
   echo "GitHub OIDC provider already exists in this account; reusing it."
 fi
 terraform init -input=false
-terraform apply -input=false -var "create_oidc_provider=$CREATE"
+terraform apply -input=false ${AUTO_APPROVE:+-auto-approve} -var "create_oidc_provider=$CREATE"
 echo
 echo "Done. Values for GitHub (repository variables):"
 echo "  AWS_DEPLOY_ROLE_ARN=$(terraform output -raw deploy_role_arn | sed -E 's/[0-9]{12}/ACCOUNT/')"
