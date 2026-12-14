@@ -80,3 +80,16 @@ def test_busy_project_rejects_changes(monkeypatch, status):
     monkeypatch.setattr(api.store, "get", lambda uid, pid: project)
     r = api.handler(_event("DELETE", "/projects/abcdef123456"), None)
     assert r["statusCode"] == 409
+
+
+def test_presignup_owner_then_allowlist(monkeypatch):
+    from cutline import auth
+    ev = {"userPoolId": "p", "request": {"userAttributes": {"email": "Me@Example.com"}}}
+    monkeypatch.setattr(auth, "_pool_has_users", lambda pid: False)
+    assert auth.handler(ev, None) is ev                      # first account is the owner
+    monkeypatch.setattr(auth, "_pool_has_users", lambda pid: True)
+    monkeypatch.setenv("ALLOWED_EMAILS", "other@example.com")
+    with pytest.raises(Exception):
+        auth.handler(ev, None)
+    monkeypatch.setenv("ALLOWED_EMAILS", "me@example.com, other@example.com")
+    assert auth.handler(ev, None) is ev

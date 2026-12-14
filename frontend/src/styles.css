@@ -65,11 +65,11 @@ output, .shot-len, .clip-state, .shot-num, .clip-num { font-variant-numeric: tab
   min-height: 44px; padding: 0 var(--s4);
   border-radius: var(--r-md); border: 1px solid transparent;
   font: 600 var(--fs-sm)/1 var(--font); color: var(--text);
-  cursor: pointer; text-decoration: none; white-space: nowrap;
+  text-decoration: none; white-space: nowrap;
   transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 120ms var(--ease);
 }
 .btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled, .btn.is-disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+.btn:disabled, .btn.is-disabled { opacity: 0.45; pointer-events: none; }
 .btn-lg { min-height: 52px; padding: 0 var(--s5); font-size: var(--fs-md); }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover { background: var(--accent-hover); }
@@ -82,12 +82,11 @@ output, .shot-len, .clip-state, .shot-num, .clip-num { font-variant-numeric: tab
 .btn.full { width: 100%; }
 .icon-btn {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
-  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); cursor: pointer;
-  transition: background-color 160ms var(--ease), color 160ms var(--ease);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); transition: background-color 160ms var(--ease), color 160ms var(--ease);
 }
 .icon-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
-.icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-.link { background: none; border: 0; padding: var(--s1) 0; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.icon-btn:disabled { opacity: 0.3; }
+.link { background: none; border: 0; padding: var(--s1) 0; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
 .link:hover { color: var(--text); text-decoration-color: currentColor; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 700ms linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -176,7 +175,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 /* Project flow */
 .flow { display: grid; gap: var(--s5); }
 .flow-head { display: flex; align-items: center; gap: var(--s2); margin-left: calc(var(--s2) * -1); }
-.title-btn { background: none; border: 0; color: var(--text); font: 700 var(--fs-xl)/1.2 var(--font); letter-spacing: -0.015em; padding: var(--s1) var(--s2); border-radius: var(--r-sm); cursor: text; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-btn { background: none; border: 0; color: var(--text); font: 700 var(--fs-xl)/1.2 var(--font); letter-spacing: -0.015em; padding: var(--s1) var(--s2); border-radius: var(--r-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title-btn:hover { background: var(--surface); }
 .title-input { font-size: var(--fs-xl) !important; font-weight: 700 !important; }
 
@@ -184,10 +183,10 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .step button {
   width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2);
   padding: var(--s3) 0 0; background: none; border: 0; border-top: 3px solid var(--line);
-  color: var(--text-3); font: 600 var(--fs-xs) var(--font); cursor: pointer; text-align: left;
+  color: var(--text-3); font: 600 var(--fs-xs) var(--font); text-align: left;
   transition: color 160ms var(--ease), border-color 160ms var(--ease);
 }
-.step button:disabled { cursor: default; }
+.step button:disabled { }
 .step button:not(:disabled):hover { color: var(--text); }
 .step-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .step-done button { border-top-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--text-2); }
@@ -223,7 +222,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .clip-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .clip-row { display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s3); background: var(--surface); min-height: 56px; }
 .clip-row.is-dragging { opacity: 0.5; }
-.clip-row[draggable="true"] { cursor: grab; }
+.clip-row[draggable="true"] { }
 .clip-grip { color: var(--text-3); }
 .clip-num { color: var(--text-3); font-size: var(--fs-sm); text-align: right; }
 .clip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
@@ -268,14 +267,14 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .review-editor { display: grid; gap: var(--s5); align-content: start; min-width: 0; }
 
 .segmented { display: inline-grid; grid-auto-flow: column; justify-self: start; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
-.segmented button { display: inline-flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 var(--s4); border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: 600 var(--fs-sm) var(--font); cursor: pointer; }
+.segmented button { display: inline-flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 var(--s4); border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: 600 var(--fs-sm) var(--font); }
 .segmented button[aria-selected="true"] { background: var(--surface-3); color: var(--text); }
 
 .shot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .shot { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); transition: border-color 160ms var(--ease); }
 .shot.is-open { border-color: var(--line-strong); }
 .shot.has-issue { border-color: color-mix(in srgb, var(--err) 50%, transparent); }
-.shot-head { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto 18px; align-items: center; gap: var(--s3); min-height: 52px; padding: 0 var(--s4) 0 var(--s3); background: none; border: 0; color: var(--text); font: 500 var(--fs-sm) var(--font); cursor: pointer; text-align: left; }
+.shot-head { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto 18px; align-items: center; gap: var(--s3); min-height: 52px; padding: 0 var(--s4) 0 var(--s3); background: none; border: 0; color: var(--text); font: 500 var(--fs-sm) var(--font); text-align: left; }
 .shot-num { color: var(--text-3); text-align: right; }
 .shot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-tags { display: flex; gap: var(--s2); color: var(--text-2); }
@@ -285,13 +284,13 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .stepper { display: grid; gap: var(--s2); }
 .stepper-label, .select-field > span, .slider > span { font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .stepper-control { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; height: 44px; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; }
-.stepper-control button { height: 100%; background: var(--surface-2); border: 0; color: var(--text); font-size: 1.25rem; cursor: pointer; }
+.stepper-control button { height: 100%; background: var(--surface-2); border: 0; color: var(--text); font-size: 1.25rem; }
 .stepper-control button:hover:not(:disabled) { background: var(--surface-3); }
-.stepper-control button:disabled { color: var(--text-3); cursor: not-allowed; }
+.stepper-control button:disabled { color: var(--text-3); }
 .stepper-control output { text-align: center; font-weight: 600; font-size: var(--fs-sm); }
 .control-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s5); min-height: 44px; }
-.switch { display: inline-flex; align-items: center; gap: var(--s3); cursor: pointer; font-weight: 500; font-size: var(--fs-sm); }
-.switch input { appearance: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--surface-3); border: 1px solid var(--line-strong); position: relative; cursor: pointer; transition: background-color 160ms var(--ease); }
+.switch { display: inline-flex; align-items: center; gap: var(--s3); font-weight: 500; font-size: var(--fs-sm); }
+.switch input { appearance: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--surface-3); border: 1px solid var(--line-strong); position: relative; transition: background-color 160ms var(--ease); }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--text-2); transition: transform 200ms var(--ease), background-color 160ms var(--ease); }
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
 .switch input:checked::after { transform: translateX(18px); background: var(--accent-ink); }
@@ -304,7 +303,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .caption-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
 .caption { display: grid; gap: var(--s3); padding: var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
 .caption-words { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; }
-.word { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text-2); font: 500 var(--fs-sm) var(--font); padding: 6px 10px; cursor: pointer; transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+.word { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text-2); font: 500 var(--fs-sm) var(--font); padding: 6px 10px; transition: background-color 160ms var(--ease), color 160ms var(--ease); }
 .word:hover { color: var(--text); border-color: var(--line-strong); }
 .word.is-big { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--text); font-weight: 800; text-transform: uppercase; font-size: var(--fs-md); }
 
@@ -333,3 +332,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+
+/* Product rule: the pointer is always the default arrow, on every element, state and interaction. */
+*, *::before, *::after, *:hover, *:active, *:focus { cursor: default !important; }

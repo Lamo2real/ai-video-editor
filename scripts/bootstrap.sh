@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time AWS setup for CI/CD. Run in a shell that already has admin credentials for the target
-# account (for example after `assume_role bf-awsopslab-admin`). Safe to re-run.
+# account. Safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/../infra/bootstrap"
 aws sts get-caller-identity --query Arn --output text | sed -E 's/[0-9]{12}/XXXXXXXXXXXX/'

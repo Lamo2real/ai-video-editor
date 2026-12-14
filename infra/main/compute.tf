@@ -169,6 +169,18 @@ resource "aws_iam_role_policy_attachment" "presignup_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+resource "aws_iam_role_policy" "presignup" {
+  role = aws_iam_role.presignup.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["cognito-idp:ListUsers"]
+      Resource = "arn:aws:cognito-idp:${var.region}:${local.account_id}:userpool/*"
+    }]
+  })
+}
+
 resource "aws_lambda_function" "presignup" {
   function_name = "${local.name}-presignup"
   role          = aws_iam_role.presignup.arn
