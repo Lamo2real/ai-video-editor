@@ -106,3 +106,69 @@ type CaptionWord = {
   Key words (`emphasis: true`) render large and bold in caps; the rest render small above or below them.
 - Each shot gets a slow push-in (about 1.0 to 1.12) or, on a punchline, a fast punch-in.
 - A whoosh starts about 0.3 s before a cut and peaks on the cut; a pop marks a punch-in.
+
+---
+
+# Phase 2: publishing, stats, monetization, learning
+
+Platforms: `"youtube" | "instagram" | "facebook" | "tiktok"`. Instagram and Facebook share one Meta login:
+connecting either connects both (Instagram needs a Professional account linked to a Facebook Page).
+
+## Endpoints
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/connections` | | `{ connections: Connection[] }` (always all four platforms) |
+| POST | `/connections/{platform}/start` | | `{ authorizeUrl }`: open it in the same window |
+| DELETE | `/connections/{platform}` | | `{ connections: Connection[] }` |
+| POST | `/projects/{id}/publish` | `{ platforms: Platform[], caption: string }` | `Project` |
+| GET | `/stats` | | `Stats` |
+| GET | `/insights` | | `{ text: string, updatedAt: string \| null }` |
+
+After the platform login the browser lands on `/#/settings?connected={platform}` or
+`/#/settings?error={message}` (the OAuth callback is `GET /oauth/{platform}/callback`, no auth header).
+
+Poll `GET /projects/{id}` every 3 s while any publication is `queued` or `publishing`.
+
+## Types
+
+```ts
+type Connection = {
+  platform: Platform;
+  status: "connected" | "not_connected" | "needs_setup";   // needs_setup: the app owner has not added API keys yet
+  accountName: string | null;
+  connectedAt: string | null;
+  note: string | null;     // plain-language limitation, e.g. TikTok drafts
+};
+
+// Added to Project:
+//   suggestedCaption: string | null       (AI caption with hashtags, made with the edit)
+//   publications: Publication[]
+type Publication = {
+  platform: Platform;
+  status: "queued" | "publishing" | "published" | "sent_to_drafts" | "failed";
+  url: string | null; error: string | null; publishedAt: string | null;
+  stats: { views: number; likes: number; comments: number; shares: number } | null;
+};
+
+type Counts = { views: number; likes: number; comments: number; shares: number };
+
+type Stats = {
+  updatedAt: string | null;                       // last time numbers were fetched from the platforms
+  periods: { thisMonth: Counts; thisYear: Counts; allTime: Counts };
+  platforms: { platform: Platform; connected: boolean; followers: number | null; allTime: Counts }[];
+  daily: { date: string; views: number }[];       // last 90 days, oldest first
+  videos: { projectId: string; title: string; posterUrl: string; publishedAt: string;
+            totals: Counts; engagementRate: number;          // (likes+comments+shares)/views
+            platforms: { platform: Platform; url: string | null; counts: Counts }[] }[];  // best first
+  monetization: Monetization[];
+};
+
+type Monetization = {
+  platform: Platform; program: string;
+  status: "eligible" | "in_progress" | "invite_only" | "not_connected";
+  requirements: { label: string; current: number | null; target: number; unit: string; met: boolean }[];
+  estimate: string | null;     // e.g. "About 5 months at your current pace"
+  note: string | null; sourceUrl: string; checkedAt: string;
+};
+```
