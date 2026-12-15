@@ -10,7 +10,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from . import common as c
-from . import platforms, social, store
+from . import platforms, social, store, users
 from .edl import EdlError, normalize
 
 log = logging.getLogger()
@@ -281,6 +281,55 @@ def insights(uid, _e):
     return social.insights(uid)
 
 
+# ---- account and user management (owner only) ------------------------------------------------------
+
+def _email(e) -> str:
+    return str(e["requestContext"]["authorizer"]["jwt"]["claims"].get("email") or "").lower()
+
+
+def _owner_only(e) -> None:
+    if not users.is_owner(_email(e)):
+        raise HttpError(403, "Only the owner can manage users.")
+
+
+def _user_call(fn, *args):
+    try:
+        return fn(*args)
+    except ValueError as err:
+        raise HttpError(400, str(err))
+    except LookupError as err:
+        raise HttpError(404, str(err))
+
+
+def me(_uid, e):
+    email = _email(e)
+    return {"email": email, "role": "owner" if users.is_owner(email) else "user"}
+
+
+def list_users(_uid, e):
+    _owner_only(e)
+    return {"users": users.list_users()}
+
+
+def add_user(_uid, e):
+    _owner_only(e)
+    return _user_call(users.invite, _body(e).get("email"))
+
+
+def update_user(_uid, e, email):
+    _owner_only(e)
+    enabled = _body(e).get("enabled")
+    if not isinstance(enabled, bool):
+        raise HttpError(400, "Say whether the account should be on or off.")
+    return _user_call(users.set_enabled, urllib.parse.unquote(email), enabled)
+
+
+def delete_user(_uid, e, email):
+    _owner_only(e)
+    _user_call(users.remove, urllib.parse.unquote(email))
+    return {"ok": True}
+
+
 def oauth_callback(event, platform):
     """Public route: the platform sends the browser back here after login."""
     q = event.get("queryStringParameters") or {}
@@ -322,6 +371,11 @@ ROUTES = [
     ("DELETE", rf"/connections/{PLATFORM}", disconnect),
     ("GET", r"/stats", stats),
     ("GET", r"/insights", insights),
+    ("GET", r"/me", me),
+    ("GET", r"/users", list_users),
+    ("POST", r"/users", add_user),
+    ("PATCH", r"/users/([^/]+)", update_user),
+    ("DELETE", r"/users/([^/]+)", delete_user),
 ]
 
 

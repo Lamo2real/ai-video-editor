@@ -1,4 +1,4 @@
-import type { Api, Clip, Connection, Edl, Project } from "./types";
+import type { Api, AppUser, Clip, Connection, Edl, Project } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -66,6 +66,13 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     publish: (id, platforms, caption) => request("POST", `${p(id)}/publish`, { platforms, caption }),
     getStats: () => request("GET", "/stats"),
     getInsights: () => request("GET", "/insights"),
+    getMe: () => request("GET", "/me"),
+    listUsers: async () => (await request<{ users: AppUser[] }>("GET", "/users")).users,
+    addUser: (email) => request("POST", "/users", { email }),
+    setUserEnabled: (email, enabled) => request("PATCH", `/users/${encodeURIComponent(email)}`, { enabled }),
+    removeUser: async (email) => {
+      await request("DELETE", `/users/${encodeURIComponent(email)}`);
+    },
     upload: (url, file, contentType, onProgress) => xhrPut(url, file, contentType, onProgress),
   };
 }

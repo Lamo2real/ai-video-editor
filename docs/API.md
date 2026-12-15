@@ -172,3 +172,21 @@ type Monetization = {
   note: string | null; sourceUrl: string; checkedAt: string;
 };
 ```
+
+# Users and roles
+
+The app is invite-only. The **owner** is the account whose email equals `OWNER_EMAIL` (GitHub secret, passed to
+Terraform as `owner_email`, never committed). Everyone else is a **user**: they can do everything except manage users.
+Each person's projects, connections and stats are keyed by their own Cognito `sub`, so nobody sees anyone else's data.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/me` | anyone | `{ email, role: "owner" \| "user" }` |
+| GET | `/users` | owner | `{ users: AppUser[] }`, owner first |
+| POST | `/users` | owner | `{ email }` adds an invite; that email may now sign up |
+| PATCH | `/users/{email}` | owner | `{ enabled: boolean }` turns an account off (signs it out everywhere) or on |
+| DELETE | `/users/{email}` | owner | removes the invite, the Cognito account, and all of that person's data |
+
+`AppUser = { email, role, status: "active" | "invited" | "disabled", since: string | null }`. Others get 403.
+The owner cannot be turned off or removed. Sign-up is refused for any email that is not the owner, invited,
+or in the legacy `ALLOWED_EMAILS` secret.

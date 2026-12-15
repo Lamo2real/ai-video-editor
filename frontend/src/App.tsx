@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServices } from "./services";
 import { useRoute, go, href, type Route } from "./router";
 import { AuthScreen } from "./screens/AuthScreen";
@@ -6,6 +6,7 @@ import { Home } from "./screens/Home";
 import { ProjectFlow } from "./screens/ProjectFlow";
 import { Settings } from "./screens/Settings";
 import { Stats } from "./screens/Stats";
+import { Users } from "./screens/Users";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { Icon, type IconName } from "./components/Icon";
 import { isMock } from "./config";
@@ -16,11 +17,13 @@ const NAV: { route: Route; label: string; icon: IconName; match: Route["name"][]
   { route: { name: "stats" }, label: "Stats", icon: "chart", match: ["stats"] },
   { route: { name: "settings" }, label: "Settings", icon: "sliders", match: ["settings"] },
 ];
+const USERS_ITEM = { route: { name: "users" } as Route, label: "Users", icon: "users" as IconName, match: ["users"] as Route["name"][] };
 
-function Nav({ current, className }: { current: Route["name"]; className: string }) {
+function Nav({ current, className, owner }: { current: Route["name"]; className: string; owner: boolean }) {
+  const items = owner ? [...NAV.slice(0, 2), USERS_ITEM, NAV[2]] : NAV;
   return (
     <nav className={className} aria-label="Main">
-      {NAV.map((item) => {
+      {items.map((item) => {
         const active = item.match.includes(current);
         return (
           <a
@@ -43,9 +46,15 @@ function Nav({ current, className }: { current: Route["name"]; className: string
 }
 
 export function App() {
-  const { auth } = useServices();
+  const { api, auth } = useServices();
   const [signedIn, setSignedIn] = useState(auth.isSignedIn());
+  const [owner, setOwner] = useState(false);
   const route = useRoute();
+
+  useEffect(() => {
+    if (!signedIn) return setOwner(false);
+    api.getMe().then((me) => setOwner(me.role === "owner"), () => setOwner(false));
+  }, [api, signedIn]);
 
   if (!signedIn) return <AuthScreen onSignedIn={() => setSignedIn(true)} />;
 
@@ -70,7 +79,7 @@ export function App() {
       <aside className="sidebar glass">
         {brand}
         {isMock && <span className="mock-tag">Demo data</span>}
-        <Nav current={route.name} className="nav-side" />
+        <Nav current={route.name} className="nav-side" owner={owner} />
         <div className="sidebar-foot">
           <DesktopDownload variant="compact" />
         </div>
@@ -79,15 +88,16 @@ export function App() {
         {brand}
         {isMock && <span className="mock-tag">Demo data</span>}
         <span className="topbar-spacer" />
-        <Nav current={route.name} className="nav-top" />
+        <Nav current={route.name} className="nav-top" owner={owner} />
       </header>
       <main className="page" key={route.name === "project" ? `p-${route.id}` : route.name}>
         {route.name === "home" && <Home />}
         {route.name === "project" && <ProjectFlow key={route.id} id={route.id} />}
         {route.name === "stats" && <Stats />}
+        {route.name === "users" && (owner ? <Users /> : <p className="muted">Only the owner can manage users.</p>)}
         {route.name === "settings" && <Settings connected={route.connected} error={route.error} onSignOut={signOut} />}
       </main>
-      <Nav current={route.name} className="nav-bottom glass" />
+      <Nav current={route.name} className="nav-bottom glass" owner={owner} />
       <InstallPrompt />
     </div>
   );
