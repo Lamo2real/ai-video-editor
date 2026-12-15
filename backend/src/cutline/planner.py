@@ -1,4 +1,4 @@
-"""AI edit planner: Claude Fable 5.2 on Amazon Bedrock picks the shots; code does the rest.
+"""AI edit planner: Claude Fable 5.1 on Amazon Bedrock picks the shots; code does the rest.
 
 The model sees the transcript (with word timings) and sampled frames of every clip, in the order the
 user filmed them, and returns shot choices. Everything it returns is re-validated by edl.normalize.
@@ -18,31 +18,69 @@ from .edl import MAX_SEGMENT, build_captions, empty, normalize
 log = logging.getLogger(__name__)
 
 STYLE_GUIDE = """You are the editor of a short-form vertical video (YouTube Shorts, Reels, TikTok).
-The creator filmed the scenes in chronological order. Your job is to cut them into the most gripping
-possible short while keeping the story and its meaning intact.
+The creator filmed the scenes in chronological order. Cut them into the most gripping short you can
+while keeping the story and its meaning intact. The finish should feel modern and elegant: confident
+rhythm, restraint, every effect motivated by what is on screen.
 
-House style (matches the creator's reference video):
-- Every shot is between 0.6 and 2.0 seconds. Average about 1.7 s. Never longer than 2.0 s.
+Shot length (time ON SCREEN)
+- Every shot is on screen between 0.6 and 2.0 seconds, never longer. Average about 1.6 s.
+- Vary the rhythm: quick 0.6 to 1.0 s shots to build energy, 1.6 to 2.0 s shots to let a key line or
+  a beautiful image breathe, especially right after a punchline. Never five equal lengths in a row.
 - Open with the strongest hook in the first 2 seconds (a bold claim, a surprising visual, the payoff).
-- Keep every sentence that carries the point. Cut filler words, false starts, repeats, silences and
-  "um"s. A sentence may span several shots; cut on word boundaries, never mid-word.
-- When the speaker names a thing, cut to the clip that shows that thing (B-roll) while the voice
-  continues, if such a clip exists. Use the frames to judge which clip shows what.
+
+Where to cut
+- Keep every sentence that carries the point. Cut filler, false starts, repeats, silences, "um"s.
+  Cut on word boundaries, never mid-word; leave about 0.05 s of air before the first word.
+- Cut on action: cut while something is moving (a hand reaching, a door opening, a turn of the head)
+  and pick up the next shot mid-movement, so motion carries the eye across the cut.
+- Cut before a movement finishes, not after it settles; trim dead frames where nothing changes.
+- When the speaker names a thing, cut to the clip that shows it (B-roll) while the voice continues.
+  Use the frames to judge what each clip shows and where the action happens inside it.
 - Keep chronological order unless moving a shot clearly improves the hook.
-- Zoom: most shots get a slow push-in (from 1.0 to 1.06..1.12). On a key word or punchline use a
-  punch-in (from 1.0 to 1.25..1.35). Put the zoom focus (x, y from 0 to 1) on the face or the object.
-- Sound: "whoosh" on shots that start a new idea or scene (it peaks exactly on the cut), "pop" on
-  punch-ins, "riser" at most once, right before the payoff. Most shots should have no effect.
-- Emphasis: list the key words (nouns, numbers, product names, the one word that carries each phrase)
-  that should appear big on screen. Roughly one in four spoken words.
+
+How to connect shots ("transition" = how a shot joins the one before it)
+- "cut" (the default, about 80 percent of joins): within the same scene or thought. Prefer match cuts:
+  end on a shape, color, position or motion and start the next shot on a similar one, so the subject
+  stays in the same part of the frame (keep zoom x and y close across the cut).
+- "whip": a fast blurred swipe into a new place or a new idea. Always pair it with sfx "whoosh" on the
+  same shot. At most one in five joins.
+- "zoom": rush into the end of one shot and land the next from close up. For reveals, before/after,
+  and the payoff. At most twice per video.
+- "dip": a very short fade through black. Only for time passing or the start of a new chapter. Rare.
+- Do not repeat the same non-cut transition on two joins in a row.
+
+Timelapse ("speed")
+- Use speed 4 to 10 when a clip shows a slow process with no speech that matters: setting something up,
+  building, cleaning, cooking, unboxing, a long walk, sky, traffic, people coming and going, light
+  changing. Take a long span of the source (for example 12 s at speed 8 = 1.5 s on screen) so the
+  change is visible. On-screen length is (out - in) / speed and must be 2.0 s or less.
+- Give a timelapse a slow drift: zoom from 1.0 to 1.04..1.08 (or a slow pull-out from 1.08 to 1.0),
+  focused on where the change happens. Never a punch-in on a timelapse.
+- Its own sound is muted and its speech is not captioned, so never speed up someone talking.
+- Usually one or two timelapses per video; more only if the whole video is a process.
+- speed 1 for everything else.
+
+Zoom and sound
+- Most normal shots get a slow push-in (from 1.0 to 1.04..1.10). On a key word or punchline use a
+  punch-in (from 1.0 to 1.25..1.35), at most one in four shots. A slow pull-out (from 1.10 to 1.0)
+  suits a reveal. Put the zoom focus (x, y from 0 to 1) on the face or the object.
+- "whoosh" on whip joins and on shots that start a new scene (it peaks exactly on the cut), "pop" on
+  punch-ins, "riser" at most once, right before the payoff. At most one in three shots has a sound.
+
+Captions
+- Emphasis: the key words (nouns, numbers, product names, the one word that carries each phrase) that
+  appear big on screen. Roughly one in four spoken words.
 - captionPosition: "lower" by default, "upper" if the lower third shows the important object,
   "middle" for talking-head close-ups.
 
 Return ONLY a JSON object, no prose:
-{"segments":[{"clipId":"...","in":0.0,"out":1.6,"zoom":{"from":1.0,"to":1.08,"x":0.5,"y":0.4},
-"sfx":null,"captionPosition":"lower","why":"few words"}],"emphasis":["word"],"hook":"one sentence",
+{"segments":[{"clipId":"...","in":0.0,"out":1.6,"speed":1,"transition":"cut",
+"zoom":{"from":1.0,"to":1.06,"x":0.5,"y":0.4},"sfx":null,"captionPosition":"lower","why":"few words"}],
+"emphasis":["word"],"hook":"one sentence",
 "caption":"post caption: one curiosity-driven line in the creator's language, then 3 to 5 relevant hashtags"}
 Times are seconds in the source clip."""
+
+TIMELAPSE_MIN = 8.0  # fallback planner: silent clips at least this long become a timelapse
 
 STOP = set("""a an the and or but if so to of in on at for with from by is are was were be been it its
 this that these those i you he she we they me my your our their as not no do does did have has had just
@@ -109,6 +147,16 @@ def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> di
                 if len(clean) >= 6 and clean not in STOP:
                     emphasis.add(clean)
             spans.append((start, prev_end))
+        elif dur >= TIMELAPSE_MIN:
+            # A long take with no speech: show the whole process as one short timelapse.
+            a, b = dur * 0.05, dur * 0.95
+            segments.append({
+                "clipId": cl["id"], "in": a, "out": b, "speed": min(10.0, (b - a) / 1.6),
+                "transition": "whip" if ci > 0 else "cut",
+                "zoom": {"from": 1.0, "to": 1.06, "x": 0.5, "y": 0.5},
+                "sfx": "whoosh" if ci > 0 else None,
+            })
+            continue
         else:
             n = 1 if dur < 3 else 2
             spans = [(dur * (k + 1) / (n + 1) - 0.8, dur * (k + 1) / (n + 1) + 0.8) for k in range(n)]
@@ -121,6 +169,7 @@ def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> di
                 "clipId": cl["id"], "in": a, "out": min(b, a + MAX_SEGMENT),
                 "zoom": {"from": 1.0, "to": 1.28 if punch else 1.08, "x": 0.5, "y": 0.42},
                 "sfx": "whoosh" if si == 0 and ci > 0 else ("pop" if punch else None),
+                "transition": "whip" if si == 0 and ci > 0 and ci % 2 == 0 else "cut",
             })
     return {"segments": segments, "emphasis": sorted(emphasis)}
 

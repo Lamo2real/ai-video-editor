@@ -45,3 +45,22 @@ def test_full_render(tmp_path):
     assert info["hasAudio"]
     assert info["duration"] == pytest.approx(res["duration"], abs=0.15)
     assert os.path.getsize(res["poster"]) > 1000
+
+
+def test_timelapse_and_transitions_render(tmp_path):
+    a, long_take = tmp_path / "a.mp4", tmp_path / "setup.mp4"
+    make_clip(str(a), 4, "1080x1920")
+    make_clip(str(long_take), 14, "1920x1080")
+    edl = normalize({**empty(), "segments": [
+        {"clipId": "a", "in": 0.2, "out": 1.8},
+        {"clipId": "t", "in": 0.5, "out": 12.5, "speed": 8, "transition": "whip", "sfx": "whoosh",
+         "zoom": {"from": 1.0, "to": 1.06, "x": 0.5, "y": 0.5}},
+        {"clipId": "a", "in": 2.0, "out": 3.4, "transition": "zoom"},
+        {"clipId": "a", "in": 3.4, "out": 3.9, "transition": "dip"},
+    ]}, {"a": 4.0, "t": 14.0})
+    assert edl["segments"][1]["speed"] == 8 and edl["segments"][1]["out"] == 12.5
+    out = tmp_path / "final.mp4"
+    res = render(edl, {"a": {"path": str(a), "hasAudio": True}, "t": {"path": str(long_take), "hasAudio": True}},
+                 str(tmp_path), str(out))
+    assert res["duration"] == pytest.approx(1.6 + 1.5 + 1.4 + 0.5, abs=0.01)
+    assert ffmpeg.probe(str(out))["duration"] == pytest.approx(res["duration"], abs=0.15)

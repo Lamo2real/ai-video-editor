@@ -9,7 +9,9 @@ import re
 from .common import MAX_SEGMENT, new_id
 
 MIN_SEGMENT = 0.3
+MAX_SPEED = 12.0  # timelapse: a long source span played fast; the shot on screen is still <= 2 s
 SFX = {"whoosh", "pop", "riser"}
+TRANSITIONS = {"cut", "whip", "zoom", "dip"}  # how a shot connects to the one before it
 POSITIONS = {"upper", "middle", "lower"}
 MAX_WORDS_PER_CAPTION = 4
 
@@ -29,6 +31,20 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+def speed_of(s: dict) -> float:
+    return float(s.get("speed") or 1.0)
+
+
+def seg_len(s: dict) -> float:
+    """Length of a shot on the output timeline."""
+    return (s["out"] - s["in"]) / speed_of(s)
+
+
+def _clean_speed(v) -> float:
+    sp = _num(v, 1.0)
+    return 1.0 if sp < 1.5 else round(_clamp(sp, 1.5, MAX_SPEED), 2)
+
+
 def empty() -> dict:
     return {"version": 1, "width": 1080, "height": 1920, "fps": 30, "segments": [], "captions": [],
             "audio": {"originalGain": 1.0, "voiceoverGain": 1.0, "sfxGain": 0.7}}
@@ -45,13 +61,17 @@ def normalize(edl: dict, clip_durations: dict[str, float | None]) -> dict:
         if clip_id not in clip_durations:
             continue
         dur = clip_durations[clip_id]
+        speed = _clean_speed(s.get("speed"))
         start = max(0.0, _num(s.get("in")))
-        end = _num(s.get("out"), start + MAX_SEGMENT)
+        end = _num(s.get("out"), start + MAX_SEGMENT * speed)
         if dur:
             start = min(start, max(0.0, dur - MIN_SEGMENT))
             end = min(end, dur)
-        end = min(end, start + MAX_SEGMENT)
-        if end - start < MIN_SEGMENT - 1e-6:
+        end = min(end, start + MAX_SEGMENT * speed)
+        if speed > 1 and (end - start) / speed < MIN_SEGMENT:
+            speed = max(1.0, round((end - start) / MIN_SEGMENT, 2))
+            speed = 1.0 if speed < 1.5 else speed
+        if (end - start) / speed < MIN_SEGMENT - 1e-6:
             continue
         z = s.get("zoom") or {}
         zf = _clamp(_num(z.get("from"), 1.0), 1.0, 1.4)
@@ -66,6 +86,8 @@ def normalize(edl: dict, clip_durations: dict[str, float | None]) -> dict:
             "zoom": {"from": zf, "to": zt, "x": _clamp(_num(z.get("x"), 0.5), 0, 1),
                      "y": _clamp(_num(z.get("y"), 0.45), 0, 1)},
             "sfx": sfx if sfx in SFX else None,
+            "speed": speed,
+            "transition": s.get("transition") if s.get("transition") in TRANSITIONS and out["segments"] else "cut",
         })
     if not out["segments"]:
         raise EdlError("The edit has no usable shots.")
@@ -98,19 +120,21 @@ def timeline(segments: list[dict]) -> list[tuple[dict, float]]:
     t, out = 0.0, []
     for s in segments:
         out.append((s, t))
-        t += s["out"] - s["in"]
+        t += seg_len(s)
     return out
 
 
 def total_duration(segments: list[dict]) -> float:
-    return round(sum(s["out"] - s["in"] for s in segments), 3)
+    return round(sum(seg_len(s) for s in segments), 3)
 
 
 def map_source_time(segments: list[dict], clip_id: str, src: float) -> tuple[float, float] | None:
-    """Output time of a source moment, plus the end of the segment it falls in."""
+    """Output time of a source moment, plus the end of the segment it falls in.
+
+    Speech inside a sped-up (timelapse) shot is not captioned: it is unintelligible and muted."""
     for s, t0 in timeline(segments):
-        if s["clipId"] == clip_id and s["in"] - 1e-3 <= src < s["out"]:
-            return t0 + (src - s["in"]), t0 + (s["out"] - s["in"])
+        if s["clipId"] == clip_id and speed_of(s) == 1.0 and s["in"] - 1e-3 <= src < s["out"]:
+            return t0 + (src - s["in"]), t0 + seg_len(s)
     return None
 
 
@@ -157,7 +181,7 @@ def build_captions(segments: list[dict], words: list[dict], emphasis: set[str],
     placed = []
     for w in words:
         for s, t0 in timeline(segments):
-            if s["clipId"] == w["clipId"] and s["in"] - 1e-3 <= w["start"] < s["out"]:
+            if s["clipId"] == w["clipId"] and speed_of(s) == 1.0 and s["in"] - 1e-3 <= w["start"] < s["out"]:
                 start = t0 + w["start"] - s["in"]
                 placed.append((start, w, s["id"]))
                 seg_of[id(w)] = s["id"]

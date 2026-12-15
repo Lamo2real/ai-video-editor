@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Edl, Segment } from "../api/types";
-import { clampSegment, moveItem, totalDuration, validateEdl, withZoomStrength, zoomStrength } from "./edl";
+import { clampSegment, moveItem, segmentLength, totalDuration, validateEdl, withSpeed, withZoomStrength, zoomStrength } from "./edl";
 
 const seg = (over: Partial<Segment> = {}): Segment => ({
   id: "s1", clipId: "c1", in: 0, out: 1.5, zoom: { from: 1, to: 1.1, x: 0.5, y: 0.5 }, sfx: null, ...over,
@@ -44,5 +44,21 @@ describe("helpers", () => {
   });
   it("round trips zoom strength", () => {
     expect(zoomStrength(withZoomStrength(seg(), 0.5))).toBe(0.5);
+  });
+});
+
+describe("timelapse speed", () => {
+  const base: Segment = { id: "s", clipId: "c", in: 2, out: 3.6, zoom: { from: 1, to: 1.06, x: 0.5, y: 0.5 }, sfx: null };
+  it("counts on-screen time, not source time", () => {
+    expect(segmentLength({ ...base, out: 18, speed: 8 })).toBe(2);
+  });
+  it("keeps the on-screen length when the speed changes", () => {
+    const fast = withSpeed(base, 8, 60);
+    expect(fast.speed).toBe(8);
+    expect(fast.out - fast.in).toBeCloseTo(12.8);
+    expect(segmentLength(withSpeed(fast, 1, 60))).toBeCloseTo(1.6);
+  });
+  it("fits inside the clip", () => {
+    expect(withSpeed(base, 8, 10).out).toBe(10);
   });
 });

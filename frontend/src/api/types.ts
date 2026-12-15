@@ -13,6 +13,7 @@ export type Clip = {
 };
 
 export type SfxName = "whoosh" | "pop" | "riser";
+export type Transition = "cut" | "whip" | "zoom" | "dip";
 
 export type Segment = {
   id: string;
@@ -21,6 +22,10 @@ export type Segment = {
   out: number;
   zoom: { from: number; to: number; x: number; y: number };
   sfx: SfxName | null;
+  /** 1 = normal; above 1 = timelapse (on screen for (out - in) / speed seconds). */
+  speed?: number;
+  /** How this shot joins the one before it. */
+  transition?: Transition;
 };
 
 export type CaptionWord = { text: string; start: number; end: number; emphasis: boolean };

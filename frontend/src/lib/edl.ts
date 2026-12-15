@@ -4,11 +4,14 @@ export const MAX_SEGMENT = 2.0;
 export const MIN_SEGMENT = 0.3;
 export const ZOOM_MIN = 1.0;
 export const ZOOM_MAX = 1.4;
+export const MAX_SPEED = 12;
+
+export const speedOf = (s: Segment) => s.speed ?? 1;
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
 export function segmentLength(s: Segment) {
-  return round(s.out - s.in);
+  return round((s.out - s.in) / speedOf(s));
 }
 
 export function totalDuration(edl: Edl) {
@@ -20,7 +23,7 @@ export function clampSegment(s: Segment, clipDuration: number | null): Segment {
   const max = clipDuration ?? Infinity;
   let start = Math.max(0, Math.min(s.in, max - MIN_SEGMENT));
   let end = Math.min(max, Math.max(s.out, start + MIN_SEGMENT));
-  if (end - start > MAX_SEGMENT) end = start + MAX_SEGMENT;
+  if (end - start > MAX_SEGMENT * speedOf(s)) end = start + MAX_SEGMENT * speedOf(s);
   const zoom = {
     ...s.zoom,
     from: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, s.zoom.from)),
@@ -29,6 +32,13 @@ export function clampSegment(s: Segment, clipDuration: number | null): Segment {
   start = round(start);
   end = round(end);
   return { ...s, in: start, out: end, zoom };
+}
+
+/** Changing the speed keeps the shot's start and fits the on-screen length within 2 seconds. */
+export function withSpeed(s: Segment, speed: number, clipDuration: number | null): Segment {
+  const sp = speed < 1.5 ? 1 : Math.min(MAX_SPEED, speed);
+  const onScreen = Math.min(MAX_SEGMENT, Math.max(MIN_SEGMENT, segmentLength(s)));
+  return clampSegment({ ...s, speed: sp, out: s.in + onScreen * sp }, clipDuration);
 }
 
 export function hasZoom(s: Segment) {
@@ -62,6 +72,7 @@ export function validateEdl(edl: Edl, clipIds: Set<string>): EdlProblem[] {
   for (const s of edl.segments) {
     const len = segmentLength(s);
     if (!clipIds.has(s.clipId)) problems.push({ segmentId: s.id, message: "This shot uses a clip that was removed." });
+    if (speedOf(s) < 1 || speedOf(s) > MAX_SPEED) problems.push({ segmentId: s.id, message: "Speed is out of range." });
     if (len <= 0) problems.push({ segmentId: s.id, message: "The end must be after the start." });
     else if (len > MAX_SEGMENT + 0.001) problems.push({ segmentId: s.id, message: "Shots can be at most 2 seconds long." });
     if (s.zoom.to < ZOOM_MIN || s.zoom.to > ZOOM_MAX) problems.push({ segmentId: s.id, message: "Zoom is out of range." });

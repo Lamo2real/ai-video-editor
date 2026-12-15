@@ -46,6 +46,15 @@ export function createMockApi(): Api {
     const segments: Segment[] = [];
     for (const clip of p.clips.filter((c) => c.status === "uploaded")) {
       const dur = clip.duration ?? 6;
+      if (dur >= 8) {
+        // Long take: one timelapse, like the real planner does for a slow process.
+        segments.push({
+          id: uid(), clipId: clip.id, in: 0, out: Math.round(Math.min(dur, 16) * 100) / 100,
+          speed: 8, transition: segments.length ? "whip" : "cut",
+          zoom: { from: 1, to: 1.06, x: 0.5, y: 0.5 }, sfx: segments.length ? "whoosh" : null,
+        });
+        continue;
+      }
       for (let t = 0; t + 0.6 < dur && segments.length < 14; t += 1.7) {
         segments.push({
           id: uid(),
@@ -54,6 +63,7 @@ export function createMockApi(): Api {
           out: Math.round(Math.min(dur, t + 1.6) * 100) / 100,
           zoom: { from: 1, to: segments.length % 3 === 2 ? 1.25 : 1.08, x: 0.5, y: 0.45 },
           sfx: segments.length === 0 ? null : segments.length % 3 === 2 ? "pop" : "whoosh",
+          transition: segments.length > 0 && t === 0 && segments.length % 2 === 0 ? "whip" : "cut",
         });
       }
     }

@@ -116,3 +116,16 @@ def test_publish_requires_connection(monkeypatch):
 def test_youtube_title_adds_shorts_tag():
     from cutline import platforms
     assert platforms._title("Soft lighting changes everything #home #decor") == "Soft lighting changes everything #Shorts"
+
+
+def test_fallback_turns_a_long_silent_take_into_a_timelapse():
+    from cutline.edl import empty, normalize, total_duration
+    clips = [{"id": "a", "duration": 5.0}, {"id": "b", "duration": 30.0}]
+    words = {"a": [{"text": "watch", "start": 0.2, "end": 0.5, "clipId": "a"},
+                   {"text": "this", "start": 0.6, "end": 0.9, "clipId": "a"}]}
+    raw = planner.fallback_plan(clips, words)
+    edl = normalize({**empty(), "segments": raw["segments"]}, {"a": 5.0, "b": 30.0})
+    tl = edl["segments"][-1]
+    assert tl["clipId"] == "b" and tl["speed"] > 4 and tl["transition"] == "whip"
+    assert all(s["out"] - s["in"] <= 2.0 * s["speed"] + 1e-9 for s in edl["segments"])
+    assert total_duration(edl["segments"]) < 5

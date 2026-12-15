@@ -6,7 +6,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 from . import captions, ffmpeg, sfx
-from .edl import timeline, total_duration
+from .edl import speed_of, timeline, total_duration
 
 FONTS_DIR = os.environ.get("FONTS_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts"))
 W, H, FPS = 1080, 1920, 30
@@ -15,21 +15,63 @@ VOICE_CHAIN = ("highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:
                "loudnorm=I=-16:TP=-1.5:LRA=11")
 
 
-def _zoom_expr(z_from: float, z_to: float, frames: int) -> str:
-    # Ease-out so punch-ins land fast and settle; slow pushes still read as smooth.
+PUNCH = 0.15  # zoom changes bigger than this are punch-ins; smaller ones are drifts
+GRADE = "eq=contrast=1.04:saturation=1.06:gamma=0.99"  # one restrained look across every shot
+
+
+TFRAMES = 4  # a transition touches the last 4 frames of one shot and the first 4 of the next (~0.13 s each)
+
+
+def _zoom_expr(z_from: float, z_to: float, frames: int, head: str = "cut", tail: str = "cut") -> str:
+    """Punch-ins ease out (cubic) so they land fast and settle. Drifts ease in and out (smoothstep),
+    so slow pushes, pull-outs and timelapse drifts glide instead of starting with a jolt.
+    A "zoom" transition rushes into the end of the outgoing shot and lands the next one from close up."""
     n = max(1, frames - 1)
-    return f"{z_from}+({z_to}-{z_from})*(1-pow(1-min(1,on/{n}),2))"
+    t = f"min(1,on/{n})"
+    curve = f"(1-pow(1-{t},3))" if abs(z_to - z_from) > PUNCH else f"({t}*{t}*(3-2*{t}))"
+    expr = f"{z_from}+({z_to}-{z_from})*{curve}"
+    k = min(TFRAMES, max(1, frames // 3))
+    if tail == "zoom":
+        expr += f"+if(gte(on,{frames - k}),pow((on-{frames - k}+1)/{k},2)*0.4,0)"
+    if head == "zoom":
+        expr += f"+if(lt(on,{k}),pow(1-on/{k},2)*0.4,0)"
+    return expr
 
 
-def render_segment(seg: dict, src: str, has_audio: bool, out: str) -> None:
-    dur = seg["out"] - seg["in"]
+def _transition_filters(frames: int, dur: float, head: str, tail: str) -> str:
+    """Whip: a hard horizontal motion blur across the cut (the whoosh peaks right on it).
+    Dip: a quick fade through black, for time passing or a change of place."""
+    k = min(TFRAMES, max(1, frames // 3))
+    d = k / FPS
+    out = []
+    if head == "whip":
+        out.append(f"gblur=sigma=45:sigmaV=0.5:steps=2:enable='lt(n,{k})'")
+    if tail == "whip":
+        out.append(f"gblur=sigma=45:sigmaV=0.5:steps=2:enable='gte(n,{frames - k})'")
+    if head == "dip":
+        out.append(f"fade=t=in:st=0:d={d:.3f}")
+    if tail == "dip":
+        out.append(f"fade=t=out:st={max(0.0, dur - d):.3f}:d={d:.3f}")
+    return "".join("," + f for f in out)
+
+
+def render_segment(seg: dict, src: str, has_audio: bool, out: str, tail: str = "cut") -> None:
+    """tail: how the NEXT shot connects to this one (its "transition"), so the effect spans the cut."""
+    speed = speed_of(seg)
+    span = seg["out"] - seg["in"]
+    dur = span / speed
     frames = max(1, round(dur * FPS))
     z = seg["zoom"]
-    vf = (f"fps={FPS},scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,"
+    head = seg.get("transition") or "cut"
+    # Timelapse: compress time before resampling to 30 fps; its sound is dropped (sped-up audio is noise).
+    fast = f"setpts=(PTS-STARTPTS)/{speed}," if speed > 1 else ""
+    has_audio = has_audio and speed == 1.0
+    vf = (f"{fast}fps={FPS},scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,"
           f"crop={W * 2}:{H * 2},setsar=1,"
-          f"zoompan=z='{_zoom_expr(z['from'], z['to'], frames)}':d=1:s={W}x{H}:fps={FPS}:"
-          f"x='(iw-iw/zoom)*{z['x']}':y='(ih-ih/zoom)*{z['y']}',format=yuv420p")
-    args = ["-ss", f"{seg['in']:.3f}", "-t", f"{dur:.3f}", "-i", src]
+          f"zoompan=z='{_zoom_expr(z['from'], z['to'], frames, head, tail)}':d=1:s={W}x{H}:fps={FPS}:"
+          f"x='(iw-iw/zoom)*{z['x']}':y='(ih-ih/zoom)*{z['y']}'"
+          f"{_transition_filters(frames, dur, head, tail)},format=yuv420p")
+    args = ["-ss", f"{seg['in']:.3f}", "-t", f"{span:.3f}", "-i", src]
     if not has_audio:
         args += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
     args += ["-vf", vf, "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
@@ -44,10 +86,11 @@ def render(edl: dict, sources: dict[str, dict], workdir: str, out_path: str,
     """sources: clipId -> {"path", "hasAudio"}. Returns {"duration", "poster"}."""
     segs = edl["segments"]
     parts = [os.path.join(workdir, f"seg_{i:03d}.mov") for i in range(len(segs))]
+    tails = [(segs[i + 1].get("transition") or "cut") if i + 1 < len(segs) else "cut" for i in range(len(segs))]
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 2)) as pool:
         list(pool.map(lambda a: render_segment(a[0], sources[a[0]["clipId"]]["path"],
-                                               sources[a[0]["clipId"]]["hasAudio"], a[1]),
-                      zip(segs, parts)))
+                                               sources[a[0]["clipId"]]["hasAudio"], a[1], a[2]),
+                      zip(segs, parts, tails)))
     concat_list = os.path.join(workdir, "concat.txt")
     with open(concat_list, "w") as f:
         f.writelines(f"file '{p}'\n" for p in parts)
@@ -64,8 +107,10 @@ def render(edl: dict, sources: dict[str, dict], workdir: str, out_path: str,
         with open(os.path.join(workdir, "captions.ass"), "w", encoding="utf-8") as f:
             f.write(captions.build_ass(edl["captions"]))
         shutil.copytree(FONTS_DIR, os.path.join(workdir, "fonts"), dirs_exist_ok=True)
-        filters.append("[0:v]ass=captions.ass:fontsdir=fonts[v]")
-        vf = "[v]"
+        filters.append(f"[0:v]{GRADE},ass=captions.ass:fontsdir=fonts[v]")
+    else:
+        filters.append(f"[0:v]{GRADE}[v]")
+    vf = "[v]"
 
     mix = []
     filters.append(f"[0:a]volume={gains['originalGain']}[orig]")
