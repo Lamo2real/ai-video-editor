@@ -21,6 +21,7 @@ const PATHS = {
   logout: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10",
   install: "M12 3v12M7 10l5 5 5-5M5 21h14",
   alert: "M12 3l10 18H2L12 3zM12 10v5M12 18h.01",
+  news: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   chart: "M5 20v-9M12 20V5M19 20v-6M3 20h18",
   users: "M9 11a4 4 0 100-8 4 4 0 000 8zM3 20a6 6 0 0112 0M16 3.5a4 4 0 010 7M18 14a6 6 0 013 6",
   sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4",

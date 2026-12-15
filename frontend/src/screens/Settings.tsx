@@ -5,6 +5,8 @@ import { Button, Notice } from "../components/ui";
 import { PlatformMark } from "../components/PlatformMark";
 import { useInstall } from "../components/InstallPrompt";
 import { DesktopDownload } from "../components/DesktopDownload";
+import { openWhatsNew } from "../components/WhatsNew";
+import { LATEST } from "../lib/releases";
 import { PLATFORM_NAME, shortDate } from "../lib/format";
 
 type Props = { connected?: string; error?: string; onSignOut: () => void };
@@ -135,6 +137,16 @@ export function Settings({ connected, error, onSignOut }: Props) {
           </p>
         )}
         <DesktopDownload />
+      </div>
+
+      <div className="settings-section" id="whats-new">
+        <div className="section-head">
+          <h2>What's new</h2>
+          <p className="muted">Latest update: {LATEST.title}, {shortDate(LATEST.date)}.</p>
+        </div>
+        <div>
+          <Button icon="news" onClick={openWhatsNew}>See what changed</Button>
+        </div>
       </div>
 
       <div className="settings-section">
