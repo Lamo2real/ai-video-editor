@@ -16,7 +16,7 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "cutline")
 MEDIA_BUCKET = os.environ.get("MEDIA_BUCKET", "cutline-media")
 STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "")
 BEDROCK_REGION = os.environ.get("BEDROCK_REGION", "eu-central-1")
-MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-fable-5-2")
+MODEL_ID = os.environ.get("MODEL_ID", "global.anthropic.claude-fable-5-1")
 
 MAX_SEGMENT = 2.0
 
