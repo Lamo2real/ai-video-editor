@@ -4,6 +4,7 @@ import { useServices, errorMessage } from "../services";
 import { Button, Notice } from "../components/ui";
 import { PlatformMark } from "../components/PlatformMark";
 import { useInstall } from "../components/InstallPrompt";
+import { DesktopDownload } from "../components/DesktopDownload";
 import { PLATFORM_NAME, shortDate } from "../lib/format";
 
 type Props = { connected?: string; error?: string; onSignOut: () => void };
@@ -133,15 +134,7 @@ export function Settings({ connected, error, onSignOut }: Props) {
             browser menu and choose "Install app".
           </p>
         )}
-        {!install.installed && !/Android|iPhone|iPad/i.test(navigator.userAgent) && (
-          <p className="muted small">
-            Prefer a desktop app?{" "}
-            <a href="https://github.com/Lamo2real/ai-video-editor/releases/latest" target="_blank" rel="noreferrer">
-              Download Cutline for Mac or Windows
-            </a>
-            .
-          </p>
-        )}
+        <DesktopDownload />
       </div>
 
       <div className="settings-section">

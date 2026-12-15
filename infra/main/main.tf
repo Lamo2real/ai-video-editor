@@ -25,7 +25,7 @@ variable "bedrock_region" {
 
 variable "model_id" {
   type    = string
-  default = "global.anthropic.claude-fable-5-2"
+  default = "global.anthropic.claude-fable-5-1"
 }
 
 variable "allowed_emails" {

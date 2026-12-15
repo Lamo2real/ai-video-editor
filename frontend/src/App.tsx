@@ -9,6 +9,7 @@ import { Stats } from "./screens/Stats";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { Icon, type IconName } from "./components/Icon";
 import { isMock } from "./config";
+import { DesktopDownload } from "./components/DesktopDownload";
 
 const NAV: { route: Route; label: string; icon: IconName; match: Route["name"][] }[] = [
   { route: { name: "home" }, label: "Videos", icon: "film", match: ["home", "project"] },
@@ -54,27 +55,39 @@ export function App() {
     go({ name: "home" });
   };
 
+  const brand = (
+    <a className="brand" href="#/" onClick={(e) => (e.preventDefault(), go({ name: "home" }))}>
+      <svg viewBox="0 0 512 512" width="26" height="26" aria-hidden>
+        <rect x="148" y="112" width="216" height="288" rx="56" fill="none" stroke="currentColor" strokeWidth="32" />
+        <path d="M104 300 L408 212" stroke="var(--accent)" strokeWidth="36" strokeLinecap="round" />
+      </svg>
+      <span>Cutline</span>
+    </a>
+  );
+
   return (
     <div className="shell">
+      <aside className="sidebar glass">
+        {brand}
+        {isMock && <span className="mock-tag">Demo data</span>}
+        <Nav current={route.name} className="nav-side" />
+        <div className="sidebar-foot">
+          <DesktopDownload variant="compact" />
+        </div>
+      </aside>
       <header className="topbar">
-        <a className="brand" href="#/" onClick={(e) => (e.preventDefault(), go({ name: "home" }))}>
-          <svg viewBox="0 0 512 512" width="26" height="26" aria-hidden>
-            <rect x="148" y="112" width="216" height="288" rx="28" fill="none" stroke="currentColor" strokeWidth="36" />
-            <path d="M104 300 L408 212" stroke="var(--accent)" strokeWidth="44" strokeLinecap="round" />
-          </svg>
-          <span>Cutline</span>
-        </a>
+        {brand}
         {isMock && <span className="mock-tag">Demo data</span>}
         <span className="topbar-spacer" />
         <Nav current={route.name} className="nav-top" />
       </header>
-      <main className="page">
+      <main className="page" key={route.name === "project" ? `p-${route.id}` : route.name}>
         {route.name === "home" && <Home />}
         {route.name === "project" && <ProjectFlow key={route.id} id={route.id} />}
         {route.name === "stats" && <Stats />}
         {route.name === "settings" && <Settings connected={route.connected} error={route.error} onSignOut={signOut} />}
       </main>
-      <Nav current={route.name} className="nav-bottom" />
+      <Nav current={route.name} className="nav-bottom glass" />
       <InstallPrompt />
     </div>
   );

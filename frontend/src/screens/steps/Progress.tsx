@@ -18,7 +18,11 @@ export function Progress({ project }: { project: Project }) {
   const stages = stagesFor(project);
   const current = project.stage ? stages.indexOf(project.stage) : 0;
   return (
-    <div className="progress-panel" role="status" aria-live="polite">
+    <div className="progress-panel glass" role="status" aria-live="polite">
+      <div className="orb-stage" aria-hidden>
+        <div className="orb-frame" />
+        <div className="orb" />
+      </div>
       <ol className="stage-list">
         {stages.map((s, i) => {
           const state = i < current ? "done" : i === current ? "now" : "todo";
