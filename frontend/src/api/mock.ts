@@ -1,5 +1,5 @@
 // In-memory backend for VITE_MOCK=1, so the whole flow can be clicked through without AWS.
-import type { Api, Caption, Clip, Connection, Counts, Edl, Platform, Project, Segment, Stats } from "./types";
+import type { Api, AppUser, Caption, Clip, Connection, Counts, Edl, Platform, Project, Segment, Stats } from "./types";
 import { PLATFORMS } from "./types";
 import { ApiError } from "./client";
 
@@ -16,6 +16,18 @@ const SAMPLE_WORDS = [
 
 export function createMockApi(): Api {
   const projects = new Map<string, Project>();
+  const OWNER = "owner@example.com";
+  const people = new Map<string, AppUser>([
+    [OWNER, { email: OWNER, role: "owner", status: "active", since: "2026-11-02T09:00:00Z" }],
+    ["sam.berg@example.com", { email: "sam.berg@example.com", role: "user", status: "active", since: "2026-11-20T14:12:00Z" }],
+    ["noor.ali@example.com", { email: "noor.ali@example.com", role: "user", status: "invited", since: "2026-12-10T08:30:00Z" }],
+  ]);
+  const person = (email: string) => {
+    const u = people.get(email.toLowerCase());
+    if (!u) throw new ApiError("That person is not on the list.", 404);
+    if (u.role === "owner") throw new ApiError("The owner account cannot be changed.", 400);
+    return u;
+  };
   const blobs = new Map<string, string>(); // upload key -> object URL
   const clone = <T>(v: T): T => structuredClone(v);
 
@@ -251,6 +263,34 @@ export function createMockApi(): Api {
     async getStats() {
       await wait(400);
       return buildStats();
+    },
+    async getMe() {
+      return { email: OWNER, role: "owner" as const };
+    },
+    async listUsers() {
+      await wait(200);
+      return [...people.values()].map(clone);
+    },
+    async addUser(raw) {
+      await wait(250);
+      const email = raw.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw new ApiError("That is not a valid email address.", 400);
+      if (people.has(email)) throw new ApiError("That person is already on the list.", 400);
+      const u: AppUser = { email, role: "user", status: "invited", since: now() };
+      people.set(email, u);
+      return clone(u);
+    },
+    async setUserEnabled(email, enabled) {
+      await wait(250);
+      const u = person(email);
+      if (u.status === "invited") throw new ApiError("That person has not signed up yet.", 404);
+      u.status = enabled ? "active" : "disabled";
+      return clone(u);
+    },
+    async removeUser(email) {
+      await wait(250);
+      person(email);
+      people.delete(email.toLowerCase());
     },
     async getInsights() {
       await wait(200);

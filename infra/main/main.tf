@@ -35,6 +35,13 @@ variable "allowed_emails" {
   sensitive   = true
 }
 
+variable "owner_email" {
+  description = "Email of the owner account, who manages users. Set from a GitHub secret, never committed."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "api_zip" {
   type    = string
   default = "../../build/api.zip"

@@ -6,6 +6,7 @@ describe("parseHash", () => {
     expect(parseHash("")).toEqual({ name: "home" });
     expect(parseHash("#/v/abc-1")).toEqual({ name: "project", id: "abc-1" });
     expect(parseHash("#/stats")).toEqual({ name: "stats" });
+    expect(parseHash("#/users")).toEqual({ name: "users" });
     expect(parseHash("#/settings")).toEqual({ name: "settings", connected: undefined, error: undefined });
   });
   it("reads the OAuth return values on settings", () => {

@@ -59,6 +59,11 @@ data "aws_iam_policy_document" "api" {
     actions   = ["states:StartExecution"]
     resources = [aws_sfn_state_machine.pipeline.arn]
   }
+  statement {
+    actions = ["cognito-idp:ListUsers", "cognito-idp:AdminEnableUser", "cognito-idp:AdminDisableUser",
+    "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut"]
+    resources = [aws_cognito_user_pool.main.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -86,6 +91,9 @@ resource "aws_lambda_function" "api" {
       STATE_MACHINE_ARN = aws_sfn_state_machine.pipeline.arn
       APP_ORIGIN        = local.app_origin
       WORKER_FUNCTION   = aws_lambda_function.worker.function_name
+      USER_POOL_ID      = aws_cognito_user_pool.main.id
+      OWNER_EMAIL       = var.owner_email
+      ALLOWED_EMAILS    = var.allowed_emails
     })
   }
   depends_on = [aws_cloudwatch_log_group.api]
@@ -179,8 +187,8 @@ resource "aws_iam_role_policy" "presignup" {
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["cognito-idp:ListUsers"]
-      Resource = "arn:aws:cognito-idp:${var.region}:${local.account_id}:userpool/*"
+      Action   = ["dynamodb:GetItem"]
+      Resource = aws_dynamodb_table.main.arn
     }]
   })
 }
@@ -195,7 +203,11 @@ resource "aws_lambda_function" "presignup" {
   s3_bucket     = aws_s3_object.api_zip.bucket
   s3_key        = aws_s3_object.api_zip.key
   environment {
-    variables = { ALLOWED_EMAILS = var.allowed_emails }
+    variables = {
+      ALLOWED_EMAILS = var.allowed_emails
+      OWNER_EMAIL    = var.owner_email
+      TABLE_NAME     = aws_dynamodb_table.main.name
+    }
   }
 }
 

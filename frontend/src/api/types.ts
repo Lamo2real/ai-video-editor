@@ -114,6 +114,10 @@ export type Stats = {
 
 export type Insights = { text: string; updatedAt: string | null };
 
+export type Role = "owner" | "user";
+export type Me = { email: string; role: Role };
+export type AppUser = { email: string; role: Role; status: "active" | "invited" | "disabled"; since: string | null };
+
 export interface Api {
   listProjects(): Promise<Project[]>;
   createProject(title: string): Promise<Project>;
@@ -136,6 +140,11 @@ export interface Api {
   publish(id: string, platforms: Platform[], caption: string): Promise<Project>;
   getStats(): Promise<Stats>;
   getInsights(): Promise<Insights>;
+  getMe(): Promise<Me>;
+  listUsers(): Promise<AppUser[]>;
+  addUser(email: string): Promise<AppUser>;
+  setUserEnabled(email: string, enabled: boolean): Promise<AppUser>;
+  removeUser(email: string): Promise<void>;
   /** Uploads a file to a presigned URL. Mock mode keeps it in memory. */
   upload(url: string, file: Blob, contentType: string, onProgress: (fraction: number) => void): Promise<void>;
 }

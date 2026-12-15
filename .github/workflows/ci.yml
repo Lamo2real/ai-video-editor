@@ -71,6 +71,7 @@ jobs:
         working-directory: infra/main
         env:
           TF_VAR_allowed_emails: ${{ secrets.ALLOWED_EMAILS }}
+          TF_VAR_owner_email: ${{ secrets.OWNER_EMAIL }}
         run: |
           terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform plan -input=false -lock=false -no-color | tee plan.txt

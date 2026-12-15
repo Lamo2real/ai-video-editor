@@ -4,12 +4,14 @@ export type Route =
   | { name: "home" }
   | { name: "project"; id: string }
   | { name: "stats" }
+  | { name: "users" }
   | { name: "settings"; connected?: string; error?: string };
 
 export function parseHash(hash: string): Route {
   const m = hash.match(/^#\/v\/([\w-]+)/);
   if (m) return { name: "project", id: m[1] };
   if (/^#\/stats\b/.test(hash)) return { name: "stats" };
+  if (/^#\/users\b/.test(hash)) return { name: "users" };
   if (/^#\/settings\b/.test(hash)) {
     const q = new URLSearchParams(hash.split("?")[1] ?? "");
     return { name: "settings", connected: q.get("connected") ?? undefined, error: q.get("error") ?? undefined };
@@ -33,6 +35,8 @@ export function href(route: Route): string {
       return `#/v/${route.id}`;
     case "stats":
       return "#/stats";
+    case "users":
+      return "#/users";
     case "settings":
       return "#/settings";
     default:
