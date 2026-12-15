@@ -62,3 +62,20 @@ def test_retime_follows_reordered_shots_and_drops_cut_words():
     assert texts == ["Soft", "lighting", "non-negotiable."]
     assert out[0]["start"] == pytest.approx(0.1)
     assert out[1]["words"][0]["start"] == pytest.approx(1.0 + 0.1)
+
+
+def test_speed_lets_a_long_take_become_a_short_timelapse():
+    edl = normalize({**empty(), "segments": [
+        {"clipId": "a", "in": 0, "out": 30, "speed": 50, "transition": "whip"},
+        {"clipId": "a", "in": 0, "out": 6, "speed": 1, "transition": "bogus"},
+    ]}, {"a": 40.0})
+    tl, normal = edl["segments"]
+    assert tl["speed"] == 12 and tl["out"] == 24 and tl["transition"] == "cut"  # first shot has nothing before it
+    assert normal["out"] == 2.0 and normal["transition"] == "cut"
+    assert total_duration(edl["segments"]) == 4.0
+
+
+def test_speech_inside_a_timelapse_is_not_captioned():
+    segs = normalize({**empty(), "segments": [{"clipId": "a", "in": 0, "out": 16, "speed": 8}]},
+                     {"a": 20.0})["segments"]
+    assert build_captions(segs, [{"text": "hello", "start": 1.0, "end": 1.3, "clipId": "a"}], set()) == []

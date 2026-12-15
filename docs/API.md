@@ -71,7 +71,11 @@ type Edl = {
 
 type Segment = {
   id: string; clipId: string;
-  in: number; out: number;                        // seconds in the source clip, out - in <= 2.0
+  in: number; out: number;                        // seconds in the source clip
+  speed?: number;                                 // 1 (default) or 1.5 to 12 for a timelapse
+  // On-screen length is (out - in) / speed and is always 0.3 to 2.0 s. Timelapse shots are muted
+  // and their speech is not captioned.
+  transition?: "cut" | "whip" | "zoom" | "dip";   // how this shot joins the previous one (first shot: "cut")
   zoom: { from: number; to: number; x: number; y: number };  // scale 1.0 to 1.4, focus point 0..1
   sfx: "whoosh" | "pop" | "riser" | null;         // effect that peaks on this segment's first frame
 };

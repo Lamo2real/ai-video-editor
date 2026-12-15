@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import type { StepProps } from "../ProjectFlow";
-import type { Caption, Edl, Segment, SfxName } from "../../api/types";
+import type { Caption, Edl, Segment, SfxName, Transition } from "../../api/types";
 import { useServices, errorMessage } from "../../services";
 import { Button, IconButton, Notice } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { Progress } from "./Progress";
 import {
-  MAX_SEGMENT, clampSegment, formatSeconds, hasZoom, moveItem, segmentLength, totalDuration,
-  validateEdl, withZoomStrength, zoomStrength,
+  MAX_SEGMENT, clampSegment, formatSeconds, hasZoom, moveItem, segmentLength, speedOf, totalDuration,
+  validateEdl, withSpeed, withZoomStrength, zoomStrength,
 } from "../../lib/edl";
 
 const SFX: { value: SfxName | ""; label: string }[] = [
@@ -16,6 +16,25 @@ const SFX: { value: SfxName | ""; label: string }[] = [
   { value: "pop", label: "Pop" },
   { value: "riser", label: "Riser" },
 ];
+
+const SPEEDS: { value: number; label: string }[] = [
+  { value: 1, label: "Normal" },
+  { value: 2, label: "2× faster" },
+  { value: 4, label: "4× timelapse" },
+  { value: 6, label: "6× timelapse" },
+  { value: 8, label: "8× timelapse" },
+  { value: 10, label: "10× timelapse" },
+  { value: 12, label: "12× timelapse" },
+];
+
+const TRANSITIONS: { value: Transition; label: string }[] = [
+  { value: "cut", label: "Straight cut" },
+  { value: "whip", label: "Whip" },
+  { value: "zoom", label: "Zoom through" },
+  { value: "dip", label: "Dip to black" },
+];
+
+const TRANSITION_TAG: Record<Transition, string> = { cut: "", whip: "Whip", zoom: "Zoom through", dip: "Dip" };
 
 export function Player({ src, videoRef, muted }: { src: string; videoRef?: React.Ref<HTMLVideoElement>; muted?: boolean }) {
   return (
@@ -153,6 +172,8 @@ export function Review({ project, setProject, goTo }: StepProps) {
                     <span className="shot-num">{i + 1}</span>
                     <span className="shot-name">{clip?.filename ?? "Missing clip"}</span>
                     <span className="shot-tags">
+                      {speedOf(s) > 1 && <span className="shot-badge">{speedOf(s)}×</span>}
+                      {i > 0 && s.transition && s.transition !== "cut" && <span className="shot-badge">{TRANSITION_TAG[s.transition]}</span>}
                       {hasZoom(s) && <Icon name="zoom" size={16} label="Zoom" />}
                       {s.sfx && <Icon name="sound" size={16} label={`Sound: ${s.sfx}`} />}
                     </span>
@@ -164,7 +185,7 @@ export function Review({ project, setProject, goTo }: StepProps) {
                       {issue && <p className="field-error">{issue.message}</p>}
                       <div className="shot-grid">
                         <Stepper label="Starts at" value={s.in} step={0.1} min={0} max={Math.max(0, (clip?.duration ?? s.out) - 0.3)} onChange={(v) => updateSegment(i, { ...s, in: v, out: Math.max(s.out, v + 0.3) })} />
-                        <Stepper label="Ends at" value={s.out} step={0.1} min={s.in + 0.3} max={Math.min(clip?.duration ?? Infinity, s.in + MAX_SEGMENT)} onChange={(v) => updateSegment(i, { ...s, out: v })} />
+                        <Stepper label="Ends at" value={s.out} step={0.1} min={s.in + 0.3} max={Math.min(clip?.duration ?? Infinity, s.in + MAX_SEGMENT * speedOf(s))} onChange={(v) => updateSegment(i, { ...s, out: v })} />
                       </div>
                       <div className="control-row">
                         <label className="switch">
@@ -189,6 +210,24 @@ export function Review({ project, setProject, goTo }: StepProps) {
                           </label>
                         )}
                       </div>
+                      <div className="shot-grid">
+                        <label className="select-field">
+                          <span>Speed</span>
+                          <select value={speedOf(s)} onChange={(e) => updateSegment(i, withSpeed(s, Number(e.target.value), clip?.duration ?? null))}>
+                            {!SPEEDS.some((o) => o.value === speedOf(s)) && <option value={speedOf(s)}>{speedOf(s)}× timelapse</option>}
+                            {SPEEDS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                        </label>
+                        {i > 0 && (
+                          <label className="select-field">
+                            <span>From the shot before</span>
+                            <select value={s.transition ?? "cut"} onChange={(e) => updateSegment(i, { ...s, transition: e.target.value as Transition })}>
+                              {TRANSITIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                      {speedOf(s) > 1 && <p className="muted small">Timelapse shots play without their own sound or captions.</p>}
                       <label className="select-field">
                         <span>Sound effect</span>
                         <select value={s.sfx ?? ""} onChange={(e) => updateSegment(i, { ...s, sfx: (e.target.value || null) as SfxName | null })}>
