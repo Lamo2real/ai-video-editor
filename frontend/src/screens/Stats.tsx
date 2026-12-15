@@ -103,21 +103,25 @@ export function Stats() {
     api.getInsights().then(setInsights, () => {});
   }, [api]);
 
-  if (error && !stats) {
-    return (
-      <section className="stats">
-        <h1>Stats</h1>
-        <Notice>{error}</Notice>
-      </section>
-    );
-  }
+  const head = (
+    <div className="stats-head">
+      <h1>Stats</h1>
+      {stats?.updatedAt && <span className="muted small">Updated {shortDate(stats.updatedAt)}</span>}
+    </div>
+  );
+
+  // One section for every state, so the heading stays mounted and its entrance plays once.
   if (!stats) {
     return (
-      <section className="stats" aria-busy="true">
-        <h1>Stats</h1>
-        <div className="tiles">
-          {[0, 1, 2].map((i) => <div key={i} className="tile skeleton tile-skel" />)}
-        </div>
+      <section className="stats" aria-busy={!error}>
+        {head}
+        {error ? (
+          <Notice>{error}</Notice>
+        ) : (
+          <div className="tiles">
+            {[0, 1, 2].map((i) => <div key={i} className="tile skeleton tile-skel" />)}
+          </div>
+        )}
       </section>
     );
   }
@@ -127,10 +131,7 @@ export function Stats() {
 
   return (
     <section className="stats">
-      <div className="stats-head">
-        <h1>Stats</h1>
-        {stats.updatedAt && <span className="muted small">Updated {shortDate(stats.updatedAt)}</span>}
-      </div>
+      {head}
 
       {!anyConnected && (
         <div className="empty compact">

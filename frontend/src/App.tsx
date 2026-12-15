@@ -7,6 +7,7 @@ import { ProjectFlow } from "./screens/ProjectFlow";
 import { Settings } from "./screens/Settings";
 import { Stats } from "./screens/Stats";
 import { Users } from "./screens/Users";
+import { WhatsNew } from "./components/WhatsNew";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { Icon, type IconName } from "./components/Icon";
 import { isMock } from "./config";
@@ -99,6 +100,7 @@ export function App() {
       </main>
       <Nav current={route.name} className="nav-bottom glass" owner={owner} />
       <InstallPrompt />
+      <WhatsNew />
     </div>
   );
 }
