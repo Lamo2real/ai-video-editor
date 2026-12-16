@@ -6,6 +6,7 @@ import { PlatformMark } from "../components/PlatformMark";
 import { useInstall } from "../components/InstallPrompt";
 import { DesktopDownload } from "../components/DesktopDownload";
 import { openWhatsNew } from "../components/WhatsNew";
+import { ModelPicker } from "../components/ModelPicker";
 import { LATEST } from "../lib/releases";
 import { PLATFORM_NAME, shortDate } from "../lib/format";
 
@@ -70,6 +71,8 @@ export function Settings({ connected, error, onSignOut }: Props) {
 
       {justConnected && <Notice tone="info">{PLATFORM_NAME[justConnected]} is connected. You can post there now.</Notice>}
       {problem && <Notice>{problem}</Notice>}
+
+      <ModelPicker />
 
       <div className="settings-section">
         <div className="section-head">

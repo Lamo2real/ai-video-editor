@@ -22,7 +22,9 @@ export function openWhatsNew() {
 function useNewVersion() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (isMock || RUNNING === "dev") return;
+    // Demo data: set localStorage "cutline.fakeUpdate" to "1" to see the notice.
+    if (isMock) return void setReady(localStorage.getItem("cutline.fakeUpdate") === "1");
+    if (RUNNING === "dev") return;
     let stop = false;
     const check = async () => {
       try {
@@ -46,21 +48,70 @@ function useNewVersion() {
   return ready;
 }
 
-/** Brings a changed part of the app into view and rings it for a few seconds. */
-function spotlight(selector: string) {
+/**
+ * Brings a changed part of the app into view and rings it. Returns a function that removes the ring;
+ * without `hold` the ring fades by itself after a few seconds.
+ */
+function spotlight(selector: string, hold = false): () => void {
   let tries = 0;
+  let el: HTMLElement | null = null;
+  let timer = 0;
   const find = () => {
     // Wait for the real content: placeholders shown while loading get replaced.
-    const el = document.querySelector<HTMLElement>(selector);
-    const loading = !el || el.closest('[aria-busy="true"]') || el.querySelector(".skeleton");
-    if (loading) return void (++tries < 50 && window.setTimeout(find, 100));
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.remove("is-spotlit");
+    const found = document.querySelector<HTMLElement>(selector);
+    const loading = !found || found.closest('[aria-busy="true"]') || found.querySelector(".skeleton");
+    if (loading) return void (timer = ++tries < 50 ? window.setTimeout(find, 100) : 0);
+    el = found;
+    // During the walk-through the card sits at the bottom, so bring the part to the top, clear of it.
+    if (hold) el.style.scrollMarginTop = "88px";
+    el.scrollIntoView({ behavior: "smooth", block: hold ? "start" : "center" });
+    el.classList.remove("is-spotlit", "is-spotlit-hold");
     void el.offsetWidth;
-    el.classList.add("is-spotlit");
-    window.setTimeout(() => el.classList.remove("is-spotlit"), 4200);
+    el.classList.add(hold ? "is-spotlit-hold" : "is-spotlit");
+    if (!hold) timer = window.setTimeout(() => el?.classList.remove("is-spotlit"), 4200);
   };
   find();
+  return () => {
+    window.clearTimeout(timer);
+    el?.classList.remove("is-spotlit", "is-spotlit-hold");
+  };
+}
+
+const sorted = (r: Release) => [...r.changes].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+const canShow = (c: Change) => Boolean(c.to || c.spot);
+
+/** One change at a time: opens its screen, rings it and says what it is. */
+function Tour({ steps, onDone }: { steps: Change[]; onDone: () => void }) {
+  const [i, setI] = useState(0);
+  const step = steps[i];
+  const last = i === steps.length - 1;
+
+  useEffect(() => {
+    if (step.to) go(step.to);
+    if (!step.spot) return;
+    let clear = () => {};
+    // Let the new screen mount before looking for the part to ring.
+    const t = window.setTimeout(() => (clear = spotlight(step.spot!, true)), 60);
+    return () => {
+      window.clearTimeout(t);
+      clear();
+    };
+  }, [step]);
+
+  return (
+    <div className="tour glass" role="dialog" aria-live="polite" aria-label="What's new, step by step">
+      <div className="tour-top">
+        <span className={`wn-kind wn-${step.kind}`}>{KIND_LABEL[step.kind]}</span>
+        <span className="muted small">{i + 1} of {steps.length}</span>
+      </div>
+      <p className="tour-text">{step.text}</p>
+      <div className="tour-actions">
+        <Button variant="ghost" onClick={onDone}>{last ? "Close" : "Skip"}</Button>
+        {i > 0 && <Button onClick={() => setI(i - 1)}>Back</Button>}
+        <Button variant="primary" onClick={() => (last ? onDone() : setI(i + 1))}>{last ? "Done" : "Next"}</Button>
+      </div>
+    </div>
+  );
 }
 
 export function WhatsNew() {
@@ -71,8 +122,10 @@ export function WhatsNew() {
     return unseenReleases(seen);
   });
   const [all, setAll] = useState(false);
+  const [tour, setTour] = useState<Change[] | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
   const open = shown.length > 0;
+  const tourSteps = shown.flatMap(sorted).filter(canShow);
 
   useEffect(() => {
     const o = () => (setAll(true), setShown(RELEASES));
@@ -99,15 +152,26 @@ export function WhatsNew() {
     if (c.spot) spotlight(c.spot);
   };
 
+  const startTour = () => {
+    const steps = tourSteps;
+    close();
+    setTour(steps);
+  };
+
   return (
     <>
-      {updateReady && !open && (
+      {updateReady && !open && !tour && (
         <div className="update-bar glass" role="status">
           <Icon name="redo" />
-          <span>A new version of Cutline is ready</span>
-          <Button variant="primary" onClick={() => location.reload()}>Update</Button>
+          <span>
+            <strong>A new version of Cutline is ready</strong>
+            <span className="muted small">Refresh to get it. Cutline will show you what changed.</span>
+          </span>
+          <Button variant="primary" onClick={() => location.reload()}>Refresh</Button>
         </div>
       )}
+
+      {tour && tour.length > 0 && <Tour steps={tour} onDone={() => setTour(null)} />}
 
       <dialog ref={ref} className="whats-new" aria-labelledby="whats-new-title" onCancel={(e) => (e.preventDefault(), close())}>
         <div className="wn-head">
@@ -126,28 +190,33 @@ export function WhatsNew() {
                 <span className="muted small">{shortDate(r.date)}</span>
               </div>
               <ul className="wn-changes">
-                {[...r.changes]
-                  .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
-                  .map((c, i) => (
-                    <li key={i} className="wn-change">
-                      <span className={`wn-kind wn-${c.kind}`}>{KIND_LABEL[c.kind]}</span>
-                      <span className="wn-text">
-                        {c.text}
-                        {(c.to || c.spot) && (
-                          <button type="button" className="wn-show" onClick={() => showMe(c)}>
-                            Show me
-                          </button>
-                        )}
-                      </span>
-                    </li>
-                  ))}
+                {sorted(r).map((c, i) => (
+                  <li key={i} className="wn-change">
+                    <span className={`wn-kind wn-${c.kind}`}>{KIND_LABEL[c.kind]}</span>
+                    <span className="wn-text">
+                      {c.text}
+                      {canShow(c) && (
+                        <button type="button" className="wn-show" onClick={() => showMe(c)}>
+                          Show me
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </section>
           ))}
         </div>
 
         <div className="wn-foot">
-          <Button variant="primary" size="lg" onClick={close}>Got it</Button>
+          {!all && tourSteps.length > 0 ? (
+            <>
+              <Button variant="ghost" onClick={close}>Not now</Button>
+              <Button variant="primary" size="lg" onClick={startTour}>Show me what's new</Button>
+            </>
+          ) : (
+            <Button variant="primary" size="lg" onClick={close}>Got it</Button>
+          )}
         </div>
       </dialog>
     </>

@@ -127,7 +127,24 @@ connecting either connects both (Instagram needs a Professional account linked t
 | DELETE | `/connections/{platform}` | | `{ connections: Connection[] }` |
 | POST | `/projects/{id}/publish` | `{ platforms: Platform[], caption: string }` | `Project` |
 | GET | `/stats` | | `Stats` |
-| GET | `/insights` | | `{ text: string, updatedAt: string \| null }` |
+| GET | `/insights` | | `{ text, updatedAt, profileText, basedOn: string[] }` |
+| GET | `/models` | | `{ selected, default, fallback, models: { id, name, maker, note, available }[] }` |
+| PUT | `/models/selected` | `{ model: string }` | same as `GET /models` |
+
+## AI editor models and learning
+
+Every model runs on Amazon Bedrock in the app's account (`backend/src/cutline/ai.py`). The default is
+GPT-6.3 Astra (`global.openai.gpt-6.3-astra`, through the Converse API); Claude Fable 5.2, Claude Opus 5.5
+and Claude Fable 5.1 go through the Anthropic SDK. Each person picks one in Settings. If the chosen model
+fails, Claude Fable 5.1 makes the edit, then the rule-based planner. `available` comes from a tiny request
+per model, cached for 6 hours. `Project.planModel` names the model that made the edit, `Project.userEdited`
+is true once the person saved their own changes.
+
+Each week `learn_all` ranks a person's published videos from the last 8 weeks (all of them if fewer than 3)
+by views divided by the square root of the age in days, times `1 + 5 x engagement`. From the top third
+(1 to 5 videos) it measures the typical edit (shot count and length, zoom and sound share, join mix,
+timelapses), keeps the best video's edit shot by shot, and has the person's model write up to 8 rules.
+All three go into the next plans' instructions.
 
 After the platform login the browser lands on `/#/settings?connected={platform}` or
 `/#/settings?error={message}` (the OAuth callback is `GET /oauth/{platform}/callback`, no auth header).

@@ -18,14 +18,15 @@ variable "region" {
 }
 
 variable "bedrock_region" {
-  description = "Region whose Bedrock endpoint serves the global Claude inference profile."
+  description = "Region whose Bedrock endpoint serves the global inference profiles (Claude and GPT)."
   type        = string
   default     = "eu-central-1"
 }
 
 variable "model_id" {
-  type    = string
-  default = "global.anthropic.claude-fable-5-1"
+  description = "Default editor model for people who have not picked one. See backend/src/cutline/ai.py."
+  type        = string
+  default     = "global.openai.gpt-6.3-astra"
 }
 
 variable "allowed_emails" {

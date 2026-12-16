@@ -61,6 +61,10 @@ export type Project = {
   voiceover: { url: string } | null;
   suggestedCaption?: string | null;
   publications?: Publication[];
+  /** The AI model that made the edit; null when the simple built-in editor did. */
+  planModel?: string | null;
+  /** True once the person changed the AI's edit by hand. */
+  userEdited?: boolean;
 };
 
 // ---- Phase 2: publishing, stats, monetization -----------------------------------------------------
@@ -117,7 +121,17 @@ export type Stats = {
   monetization: Monetization[];
 };
 
-export type Insights = { text: string; updatedAt: string | null };
+export type Insights = {
+  text: string;
+  updatedAt: string | null;
+  /** Measured style of the best recent edits, in one sentence. */
+  profileText?: string;
+  /** Titles of the videos it learned from. */
+  basedOn?: string[];
+};
+
+export type AiModel = { id: string; name: string; maker: string; note: string; available: boolean };
+export type Models = { selected: string; default: string; fallback: string; models: AiModel[] };
 
 export type Role = "owner" | "user";
 export type Me = { email: string; role: Role };
@@ -145,6 +159,8 @@ export interface Api {
   publish(id: string, platforms: Platform[], caption: string): Promise<Project>;
   getStats(): Promise<Stats>;
   getInsights(): Promise<Insights>;
+  getModels(): Promise<Models>;
+  selectModel(id: string): Promise<Models>;
   getMe(): Promise<Me>;
   listUsers(): Promise<AppUser[]>;
   addUser(email: string): Promise<AppUser>;

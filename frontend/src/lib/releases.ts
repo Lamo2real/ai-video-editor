@@ -25,6 +25,41 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-16a",
+    date: "2026-12-16",
+    title: "Pick your AI editor, and edits that copy your best videos",
+    changes: [
+      {
+        kind: "added",
+        text: "Choose which AI model edits your videos in Settings: GPT-6.3 Astra, Claude Fable 5.2, Claude Opus 5.5 or Claude Fable 5.1.",
+        to: { name: "settings" },
+        spot: "#ai-editor",
+      },
+      {
+        kind: "changed",
+        text: "GPT-6.3 Astra is now the default editor. If a model can't be reached, Claude Fable 5.1 steps in so your video is still made.",
+      },
+      {
+        kind: "changed",
+        text: "Each week Cutline studies your best videos from the last 8 weeks (views for their age, plus likes, comments and shares) and edits new videos to match their pacing, zooms, sounds and transitions.",
+        to: { name: "stats" },
+        spot: ".insight-card",
+      },
+      {
+        kind: "changed",
+        text: "Changes you make by hand to an edit count extra when Cutline learns your style.",
+      },
+      {
+        kind: "added",
+        text: "The Check your video step shows which model made the edit.",
+      },
+      {
+        kind: "changed",
+        text: "When an update is out, a notice appears at the bottom of the screen. Press Refresh and Cutline walks you through each new feature, opening it and ringing it in blue.",
+      },
+    ],
+  },
+  {
     id: "2026-12-15c",
     date: "2026-12-15",
     title: "See what changed after every update",
