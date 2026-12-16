@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "icons": "tauri icon ../frontend/public/icon-512.png",
+    "icons": "tauri icon app-icon.png",
     "build": "tauri build"
   },
   "devDependencies": {

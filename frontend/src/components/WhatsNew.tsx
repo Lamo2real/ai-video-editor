@@ -58,7 +58,8 @@ function spotlight(selector: string, hold = false): () => void {
   let timer = 0;
   const find = () => {
     // Wait for the real content: placeholders shown while loading get replaced.
-    const found = document.querySelector<HTMLElement>(selector);
+    // The same part can exist twice (sidebar on desktop, top bar on phones): take the one on screen.
+    const found = [...document.querySelectorAll<HTMLElement>(selector)].find((e) => e.offsetParent !== null) ?? null;
     const loading = !found || found.closest('[aria-busy="true"]') || found.querySelector(".skeleton");
     if (loading) return void (timer = ++tries < 50 ? window.setTimeout(find, 100) : 0);
     el = found;

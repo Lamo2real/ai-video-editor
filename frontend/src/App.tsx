@@ -1,3 +1,4 @@
+import { BrandMark } from "./components/BrandMark";
 import { useEffect, useState } from "react";
 import { useServices } from "./services";
 import { useRoute, go, href, type Route } from "./router";
@@ -15,16 +16,48 @@ import { isMock } from "./config";
 import { DesktopDownload } from "./components/DesktopDownload";
 import { Button } from "./components/ui";
 
-const NAV: { route: Route; label: string; icon: IconName; match: Route["name"][] }[] = [
-  { route: { name: "home" }, label: "Videos", icon: "film", match: ["home", "project"] },
+const NAV: {
+  route: Route;
+  label: string;
+  icon: IconName;
+  match: Route["name"][];
+}[] = [
+  {
+    route: { name: "home" },
+    label: "Videos",
+    icon: "film",
+    match: ["home", "project"],
+  },
   { route: { name: "stats" }, label: "Stats", icon: "chart", match: ["stats"] },
-  { route: { name: "settings" }, label: "Settings", icon: "sliders", match: ["settings"] },
+  {
+    route: { name: "settings" },
+    label: "Settings",
+    icon: "sliders",
+    match: ["settings"],
+  },
 ];
-const USERS_ITEM = { route: { name: "users" } as Route, label: "Users", icon: "users" as IconName, match: ["users"] as Route["name"][] };
+const USERS_ITEM = {
+  route: { name: "users" } as Route,
+  label: "Users",
+  icon: "users" as IconName,
+  match: ["users"] as Route["name"][],
+};
 
-function Nav({ current, className, owner, acting }: { current: Route["name"]; className: string; owner: boolean; acting: boolean }) {
+function Nav({
+  current,
+  className,
+  owner,
+  acting,
+}: {
+  current: Route["name"];
+  className: string;
+  owner: boolean;
+  acting: boolean;
+}) {
   // Settings holds the person's own connected accounts, so it stays out of reach while acting for someone.
-  const items = owner ? [...NAV.slice(0, 2), USERS_ITEM, ...(acting ? [] : [NAV[2]])] : NAV;
+  const items = owner
+    ? [...NAV.slice(0, 2), USERS_ITEM, ...(acting ? [] : [NAV[2]])]
+    : NAV;
   return (
     <nav className={className} aria-label="Main">
       {items.map((item) => {
@@ -77,11 +110,12 @@ export function App() {
   };
 
   const brand = (
-    <a className="brand" href="#/" onClick={(e) => (e.preventDefault(), go({ name: "home" }))}>
-      <svg viewBox="0 0 512 512" width="26" height="26" aria-hidden>
-        <rect x="148" y="112" width="216" height="288" rx="56" fill="none" stroke="currentColor" strokeWidth="32" />
-        <path d="M104 300 L408 212" stroke="var(--accent)" strokeWidth="36" strokeLinecap="round" />
-      </svg>
+    <a
+      className="brand"
+      href="#/"
+      onClick={(e) => (e.preventDefault(), go({ name: "home" }))}
+    >
+      <BrandMark size={24} />
       <span>Cutline</span>
     </a>
   );
@@ -91,7 +125,12 @@ export function App() {
       <aside className="sidebar glass">
         {brand}
         {isMock && <span className="mock-tag">Demo data</span>}
-        <Nav current={route.name} className="nav-side" owner={owner} acting={Boolean(acting)} />
+        <Nav
+          current={route.name}
+          className="nav-side"
+          owner={owner}
+          acting={Boolean(acting)}
+        />
         <div className="sidebar-foot">
           <DesktopDownload variant="compact" />
         </div>
@@ -100,32 +139,71 @@ export function App() {
         {brand}
         {isMock && <span className="mock-tag">Demo data</span>}
         <span className="topbar-spacer" />
-        <Nav current={route.name} className="nav-top" owner={owner} acting={Boolean(acting)} />
+        <Nav
+          current={route.name}
+          className="nav-top"
+          owner={owner}
+          acting={Boolean(acting)}
+        />
       </header>
-      <main className="page" key={`${acting ?? ""}:${route.name === "project" ? `p-${route.id}` : route.name}`}>
+      <main
+        className="page"
+        key={`${acting ?? ""}:${route.name === "project" ? `p-${route.id}` : route.name}`}
+      >
         {acting && (
           <div className="acting-bar" role="status">
-            <span className="avatar small" aria-hidden>{acting.slice(0, 2).toUpperCase()}</span>
+            <span className="avatar small" aria-hidden>
+              {acting.slice(0, 2).toUpperCase()}
+            </span>
             <span className="acting-text">
               <strong>You're working on {acting}'s videos</strong>
-              <span className="small">Everything you change here changes their account. Posting stays with them.</span>
+              <span className="small">
+                Everything you change here changes their account. Posting stays
+                with them.
+              </span>
             </span>
-            <Button variant="primary" onClick={() => (setActingAs(null), go({ name: "users" }))}>Back to my account</Button>
+            <Button
+              variant="primary"
+              onClick={() => (setActingAs(null), go({ name: "users" }))}
+            >
+              Back to my account
+            </Button>
           </div>
         )}
         {route.name === "home" && <Home />}
-        {route.name === "project" && <ProjectFlow key={route.id} id={route.id} />}
+        {route.name === "project" && (
+          <ProjectFlow key={route.id} id={route.id} />
+        )}
         {route.name === "stats" && <Stats />}
-        {route.name === "users" && (owner ? <Users /> : <p className="muted">Only the owner can manage users.</p>)}
+        {route.name === "users" &&
+          (owner ? (
+            <Users />
+          ) : (
+            <p className="muted">Only the owner can manage users.</p>
+          ))}
         {route.name === "settings" && acting && (
           <section className="settings">
             <h1>Settings</h1>
-            <p className="muted">Settings and connected accounts belong to {acting}. Go back to your own account to change yours.</p>
+            <p className="muted">
+              Settings and connected accounts belong to {acting}. Go back to
+              your own account to change yours.
+            </p>
           </section>
         )}
-        {route.name === "settings" && !acting && <Settings connected={route.connected} error={route.error} onSignOut={signOut} />}
+        {route.name === "settings" && !acting && (
+          <Settings
+            connected={route.connected}
+            error={route.error}
+            onSignOut={signOut}
+          />
+        )}
       </main>
-      <Nav current={route.name} className="nav-bottom glass" owner={owner} acting={Boolean(acting)} />
+      <Nav
+        current={route.name}
+        className="nav-bottom glass"
+        owner={owner}
+        acting={Boolean(acting)}
+      />
       <InstallPrompt />
       <WhatsNew owner={owner} />
     </div>
