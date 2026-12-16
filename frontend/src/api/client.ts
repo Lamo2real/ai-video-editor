@@ -1,3 +1,4 @@
+import { ACT_AS_HEADER, actingAs } from "../lib/actingAs";
 import type { Api, AppUser, Clip, Connection, Edl, Project } from "./types";
 
 export class ApiError extends Error {
@@ -11,12 +12,14 @@ type TokenSource = (force?: boolean) => Promise<string>;
 export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
   async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
     const token = await getToken(retried);
+    const who = actingAs();
     let res: Response;
     try {
       res = await fetchImpl(`${base}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
+          ...(who ? { [ACT_AS_HEADER]: who } : {}),
           ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,

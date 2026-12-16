@@ -3,6 +3,8 @@ import type { AppUser } from "../api/types";
 import { useServices, errorMessage } from "../services";
 import { Button, Field, Notice } from "../components/ui";
 import { shortDate } from "../lib/format";
+import { setActingAs } from "../lib/actingAs";
+import { go } from "../router";
 
 const STATUS_TEXT: Record<AppUser["status"], string> = {
   active: "Active",
@@ -87,7 +89,7 @@ export function Users() {
       <div className="settings-section">
         <div className="section-head">
           <h2>Add a person</h2>
-          <p className="muted">Only people on this list can sign up. Each person sees only their own videos, accounts and stats.</p>
+          <p className="muted">Only people on this list can sign up. Each person sees only their own videos, accounts and stats. You can open anyone's videos to change, remake or delete them.</p>
         </div>
         <form className="user-add" onSubmit={add}>
           <Field label="Their email">
@@ -99,7 +101,7 @@ export function Users() {
         </form>
       </div>
 
-      <div className="settings-section">
+      <div className="settings-section" id="people">
         <div className="section-head">
           <h2>People</h2>
           {users && <p className="muted">{users.length === 1 ? "Only you so far." : `${users.length} people, you included.`}</p>}
@@ -131,6 +133,11 @@ export function Users() {
                     </>
                   ) : (
                     <>
+                      {u.status !== "invited" && (
+                        <Button icon="film" onClick={() => (setActingAs(u.email), go({ name: "home" }))}>
+                          Open videos
+                        </Button>
+                      )}
                       {u.status !== "invited" && (
                         <Button variant="ghost" busy={busy === u.email} onClick={() => toggle(u)}>
                           {u.status === "disabled" ? "Turn on" : "Turn off"}

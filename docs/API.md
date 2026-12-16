@@ -131,6 +131,15 @@ connecting either connects both (Instagram needs a Professional account linked t
 | GET | `/models` | | `{ selected, default, fallback, models: { id, name, maker, note, available }[] }` |
 | PUT | `/models/selected` | `{ model: string }` | same as `GET /models` |
 
+## Owner working on someone else's account
+
+The owner may send `X-Cutline-As: <email>` with a request to act on that person's account. The API checks the
+caller is the owner (403 otherwise), looks up the person's account id in Cognito (404 if they have not signed
+up), logs the action, and runs the request as that person. Allowed: every `/projects` route except
+`publish`, plus `GET /stats` and `GET /insights`. Everything else (publishing, connections, model choice,
+users) returns 403, because it would act as the person on their social accounts. Hand edits made this way
+do not set `userEdited`, so learning does not mistake the owner's taste for theirs.
+
 ## AI editor models and learning
 
 Every model runs on Amazon Bedrock in the app's account (`backend/src/cutline/ai.py`). The default is

@@ -183,7 +183,9 @@ def save_edl(uid, e, pid):
         edl = normalize(_body(e).get("edl"), durations)
     except EdlError as err:
         raise HttpError(400, str(err))
-    return store.public(store.update(uid, pid, edl=edl, userEdited=True))
+    # The owner's changes to someone else's video are not that person's taste, so learning skips them.
+    acting = bool((e.get("headers") or {}).get(ACT_AS_HEADER))
+    return store.public(store.update(uid, pid, edl=edl, **({} if acting else {"userEdited": True})))
 
 
 def render_now(uid, _e, pid):
@@ -359,6 +361,34 @@ def oauth_callback(event, platform):
     return {"statusCode": 302, "headers": {"location": location, "cache-control": "no-store"}, "body": ""}
 
 
+# The owner may work on someone else's videos by sending this header with their email. Only these
+# routes accept it: posting and connected accounts would act as that person on their social accounts.
+ACT_AS_HEADER = "x-cutline-as"
+ACT_AS_ALLOWED = {
+    "list_projects", "create_project", "get_project", "patch_project", "delete_project", "add_clip", "order_clips",
+    "complete_clip", "delete_clip", "generate", "save_edl", "render_now", "voiceover_upload",
+    "voiceover_complete", "voiceover_delete", "stats", "insights",
+}
+
+
+def _acting_uid(event, method: str, path: str, fn) -> str | None:
+    """The account the owner works on, or None for the caller's own account."""
+    target = str((event.get("headers") or {}).get(ACT_AS_HEADER) or "").strip().lower()
+    if not target:
+        return None
+    caller = _email(event)
+    if not users.is_owner(caller):
+        raise HttpError(403, "Only the owner can open other people's videos.")
+    if target == caller:
+        return None
+    if fn.__name__ not in ACT_AS_ALLOWED:
+        raise HttpError(403, "Switch back to your own account to do this. Posting and connected accounts "
+                             "belong to the person themselves.")
+    sub = _user_call(users.sub_for, target)
+    log.info("owner acting as %s: %s %s", target, method, path)
+    return sub
+
+
 ID = r"([a-f0-9]{12})"
 PLATFORM = r"(youtube|instagram|facebook|tiktok)"
 ROUTES = [
@@ -404,6 +434,7 @@ def handler(event, _context):
         for m, pattern, fn in ROUTES:
             match = re.fullmatch(pattern, path)
             if match and m == method:
+                uid = _acting_uid(event, method, path, fn) or uid
                 return _resp(200, fn(uid, event, *match.groups()))
         raise HttpError(404, "Not found.")
     except HttpError as err:

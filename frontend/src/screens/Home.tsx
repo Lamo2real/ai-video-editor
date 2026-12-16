@@ -4,6 +4,7 @@ import { useServices, errorMessage } from "../services";
 import { go } from "../router";
 import { Button, Notice, StatusChip } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { useActingAs } from "../lib/actingAs";
 
 function defaultTitle() {
   const d = new Date();
@@ -20,6 +21,7 @@ function when(iso: string) {
 }
 
 export function Home() {
+  const acting = useActingAs();
   const { api } = useServices();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export function Home() {
   return (
     <section className="home">
       <div className="home-head">
-        <h1>Your videos</h1>
+        <h1>{acting ? `${acting}'s videos` : "Your videos"}</h1>
         {projects?.length !== 0 && (
           <Button variant="primary" size="lg" icon="plus" onClick={create} busy={creating}>
             New video
