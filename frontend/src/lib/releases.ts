@@ -27,6 +27,19 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-16c",
+    date: "2026-12-16",
+    title: "AI editor list loads every time",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Settings could show \"Something went wrong\" under AI editor. The model list now loads right away, with a Try again button if your connection drops.",
+        to: { name: "settings" },
+        spot: "#ai-editor",
+      },
+    ],
+  },
+  {
     id: "2026-12-16b",
     date: "2026-12-16",
     title: "Full access to everyone's videos for the admin",

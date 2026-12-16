@@ -102,3 +102,35 @@ def test_profile_and_example_describe_the_best_edits():
     brief = learning.brief("Open with the result.", p, ex, "Kitchen reveal")
     assert "Open with the result." in brief and "Kitchen reveal" in brief and "shot 3:" in brief
     assert learning.style_profile([]) == {} and learning.brief("", {}, []) == ""
+
+
+class _Table:
+    def __init__(self, item=None, fail=False):
+        self.item, self.fail, self.saved = item, fail, None
+
+    def get_item(self, Key):
+        if self.fail:
+            raise RuntimeError("table down")
+        return {"Item": self.item} if self.item else {}
+
+    def put_item(self, Item):
+        self.saved = Item
+
+
+def test_model_check_answers_fast_when_a_model_is_slow(monkeypatch):
+    import time as _t
+    table = _Table()
+    monkeypatch.setattr(ai.c, "table", lambda: table)
+    monkeypatch.setattr(ai, "PROBE_BUDGET", 0.2)
+    monkeypatch.setattr(ai, "_probe", lambda m: (_t.sleep(2), False)[1] if "astra" in m else "opus" not in m)
+    start = _t.time()
+    status = ai.availability()
+    assert _t.time() - start < 1.5
+    assert status["global.openai.gpt-6.3-astra"] is True  # still checking: not shown as off
+    assert status["global.anthropic.claude-opus-5-5"] is False
+    assert table.saved is None  # an unfinished check is not cached
+
+
+def test_model_check_never_fails_the_settings_screen(monkeypatch):
+    monkeypatch.setattr(ai.c, "table", lambda: _Table(fail=True))
+    assert all(ai.availability().values())

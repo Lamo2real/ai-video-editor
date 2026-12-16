@@ -714,3 +714,11 @@ textarea.caption-box:focus { outline: none; border-color: var(--accent); box-sha
 
 /* Product rule: the pointer is always the default arrow, on every element, state and interaction. */
 *, *::before, *::after, *:hover, *:active, *:focus { cursor: default !important; }
+
+.model-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+}
