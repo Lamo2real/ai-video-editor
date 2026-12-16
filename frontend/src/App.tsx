@@ -1,4 +1,5 @@
 import { BrandMark } from "./components/BrandMark";
+import { useNoStrayFileDrops } from "./lib/fileDrag";
 import { useEffect, useState } from "react";
 import { useServices } from "./services";
 import { useRoute, go, href, type Route } from "./router";
@@ -88,6 +89,7 @@ export function App() {
   const [owner, setOwner] = useState(false);
   const route = useRoute();
   const acting = useActingAs();
+  useNoStrayFileDrops();
 
   useEffect(() => {
     if (!signedIn) return setOwner(false);
