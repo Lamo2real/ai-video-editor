@@ -66,6 +66,8 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     publish: (id, platforms, caption) => request("POST", `${p(id)}/publish`, { platforms, caption }),
     getStats: () => request("GET", "/stats"),
     getInsights: () => request("GET", "/insights"),
+    getModels: () => request("GET", "/models"),
+    selectModel: (id) => request("PUT", "/models/selected", { model: id }),
     getMe: () => request("GET", "/me"),
     listUsers: async () => (await request<{ users: AppUser[] }>("GET", "/users")).users,
     addUser: (email) => request("POST", "/users", { email }),

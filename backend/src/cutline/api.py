@@ -10,7 +10,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from . import common as c
-from . import platforms, social, store, users
+from . import ai, platforms, social, store, users
 from .edl import EdlError, normalize
 
 log = logging.getLogger()
@@ -183,7 +183,7 @@ def save_edl(uid, e, pid):
         edl = normalize(_body(e).get("edl"), durations)
     except EdlError as err:
         raise HttpError(400, str(err))
-    return store.public(store.update(uid, pid, edl=edl))
+    return store.public(store.update(uid, pid, edl=edl, userEdited=True))
 
 
 def render_now(uid, _e, pid):
@@ -301,6 +301,18 @@ def _user_call(fn, *args):
         raise HttpError(404, str(err))
 
 
+def models(uid, _e):
+    return ai.models_for(uid)
+
+
+def select_model(uid, e):
+    try:
+        ai.set_user_model(uid, str(_body(e).get("model") or ""))
+    except ValueError as err:
+        raise HttpError(400, str(err))
+    return ai.models_for(uid)
+
+
 def me(_uid, e):
     email = _email(e)
     return {"email": email, "role": "owner" if users.is_owner(email) else "user"}
@@ -372,6 +384,8 @@ ROUTES = [
     ("GET", r"/stats", stats),
     ("GET", r"/insights", insights),
     ("GET", r"/me", me),
+    ("GET", r"/models", models),
+    ("PUT", r"/models/selected", select_model),
     ("GET", r"/users", list_users),
     ("POST", r"/users", add_user),
     ("PATCH", r"/users/([^/]+)", update_user),

@@ -12,7 +12,7 @@ import shutil
 import tempfile
 
 from . import common as c
-from . import ffmpeg, planner, render, store
+from . import ai, ffmpeg, planner, render, social, store
 from .edl import normalize
 
 log = logging.getLogger()
@@ -127,11 +127,6 @@ def _load_frames(prefix: str, clips: list[dict]) -> dict[str, list[tuple[float, 
     return out
 
 
-def _insights(uid: str) -> str:
-    item = c.table().get_item(Key={"pk": f"USER#{uid}", "sk": "INSIGHTS"}).get("Item")
-    return item.get("text", "") if item else ""
-
-
 def plan(event: dict) -> dict:
     uid, pid = event["userId"], event["projectId"]
     store.update(uid, pid, stage="planning")
@@ -141,8 +136,10 @@ def plan(event: dict) -> dict:
     words = _load_words(prefix, clips)
     c.s3().put_object(Bucket=c.MEDIA_BUCKET, Key=f"{prefix}/transcripts/words.json",
                       Body=json.dumps(words).encode(), ContentType="application/json")
-    edl, source, caption = planner.plan(clips, words, _load_frames(prefix, clips), _insights(uid))
-    store.update(uid, pid, edl=edl, planSource=source, suggestedCaption=caption)
+    edl, source, caption, model = planner.plan(clips, words, _load_frames(prefix, clips),
+                                               social.planner_brief(uid), ai.user_model(uid))
+    store.update(uid, pid, edl=edl, planSource=source, suggestedCaption=caption,
+                 planModel=ai.name_of(model) if model else None, userEdited=False)
     return {**event, "planSource": source}
 
 

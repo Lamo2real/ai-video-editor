@@ -1,4 +1,5 @@
-"""AI edit planner: Claude Fable 5.1 on Amazon Bedrock picks the shots; code does the rest.
+"""AI edit planner: the person's chosen model on Amazon Bedrock (GPT-6.3 Astra by default) picks the
+shots; code does the rest.
 
 The model sees the transcript (with word timings) and sampled frames of every clip, in the order the
 user filmed them, and returns shot choices. Everything it returns is re-validated by edl.normalize.
@@ -6,12 +7,11 @@ A deterministic fallback planner is used if the model call fails, so a video is 
 """
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import re
 
-from . import common as c
+from . import ai
 from .common import new_id
 from .edl import MAX_SEGMENT, build_captions, empty, normalize
 
@@ -91,42 +91,30 @@ def _words_text(words: list[dict]) -> str:
     return " ".join(f"{w['text']}[{w['start']:.2f}-{w['end']:.2f}]" for w in words)
 
 
-def _client():
-    from anthropic import AnthropicBedrock
-    return AnthropicBedrock(aws_region=c.BEDROCK_REGION)
-
-
 def ask_model(clips: list[dict], words_by_clip: dict[str, list[dict]],
-              frames: dict[str, list[tuple[float, bytes]]], insights: str = "") -> dict:
-    content: list[dict] = []
+              frames: dict[str, list[tuple[float, bytes]]], insights: str = "",
+              model: str | None = None) -> tuple[dict, str]:
+    """Returns (the model's plan, the model that made it)."""
+    parts: list[tuple] = []
     for i, cl in enumerate(clips, 1):
-        content.append({"type": "text", "text": (
+        parts.append(("text", (
             f"CLIP {i} of {len(clips)}: clipId={cl['id']} duration={cl['duration']:.2f}s\n"
-            f"Transcript (word[start-end]): {_words_text(words_by_clip.get(cl['id'], [])) or '(no speech)'}")})
+            f"Transcript (word[start-end]): {_words_text(words_by_clip.get(cl['id'], [])) or '(no speech)'}")))
         for t, jpg in frames.get(cl["id"], []):
-            content.append({"type": "text", "text": f"frame of {cl['id']} at {t:.1f}s:"})
-            content.append({"type": "image", "source": {
-                "type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}})
+            parts.append(("text", f"frame of {cl['id']} at {t:.1f}s:"))
+            parts.append(("jpeg", jpg))
     task = "Plan the edit now."
     if insights:
-        task += f"\nWhat worked on this creator's best-performing videos (follow it):\n{insights}"
-    content.append({"type": "text", "text": task})
+        task += ("\n\nWhat worked on this creator's best-performing recent videos. Follow it closely: match the "
+                 "pacing and the mix of joins, zooms and sounds of their best edits, adapted to this footage.\n"
+                 + insights)
+    parts.append(("text", task))
 
-    with _client().messages.stream(
-        model=c.MODEL_ID,
-        max_tokens=32000,
-        system=STYLE_GUIDE,
-        output_config={"effort": "high"},
-        messages=[{"role": "user", "content": content}],
-    ) as stream:
-        msg = stream.get_final_message()
-    if msg.stop_reason == "refusal":
-        raise RuntimeError("model declined the request")
-    text = "".join(b.text for b in msg.content if b.type == "text")
+    text, used = ai.complete(model or ai.DEFAULT_MODEL, STYLE_GUIDE, parts, max_tokens=32000, effort="high")
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise ValueError("model returned no JSON")
-    return json.loads(m.group(0))
+    return json.loads(m.group(0)), used
 
 
 def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> dict:
@@ -175,8 +163,11 @@ def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> di
 
 
 def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
-         frames: dict[str, list[tuple[float, bytes]]], insights: str = "") -> tuple[dict, str, str]:
-    """Returns (normalized EDL, source, suggested caption); source is "ai" or "fallback"."""
+         frames: dict[str, list[tuple[float, bytes]]], insights: str = "",
+         model: str | None = None) -> tuple[dict, str, str, str | None]:
+    """Returns (normalized EDL, source, suggested caption, model that planned it).
+
+    source is "ai" or "fallback"; the model is None for the rule-based fallback."""
     durations = {cl["id"]: cl["duration"] for cl in clips}
 
     def _with_ids(raw: dict) -> dict:
@@ -185,11 +176,12 @@ def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
         return raw
 
     try:
-        raw, source = _with_ids(ask_model(clips, words_by_clip, frames, insights)), "ai"
+        raw, used = ask_model(clips, words_by_clip, frames, insights, model)
+        raw, source = _with_ids(raw), "ai"
         edl = normalize({**empty(), "segments": raw.get("segments", [])}, durations)
     except Exception:  # noqa: BLE001 - never leave the user without a video
         log.exception("AI planning failed, using fallback planner")
-        raw, source = _with_ids(fallback_plan(clips, words_by_clip)), "fallback"
+        raw, source, used = _with_ids(fallback_plan(clips, words_by_clip)), "fallback", None
         edl = normalize({**empty(), "segments": raw["segments"]}, durations)
     emphasis = {re.sub(r"[^\w'-]", "", str(w)).lower() for w in raw.get("emphasis", [])}
     positions = {s["id"]: s["captionPosition"] for s in raw.get("segments", [])
@@ -200,4 +192,4 @@ def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
     if not caption:
         first = " ".join(w["text"] for w in all_words[:14]).strip()
         caption = (first + (" ..." if len(all_words) > 14 else "")) if first else ""
-    return edl, source, caption
+    return edl, source, caption, used

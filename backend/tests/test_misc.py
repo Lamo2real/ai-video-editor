@@ -49,9 +49,9 @@ def test_plan_falls_back_when_model_fails(monkeypatch):
     monkeypatch.setattr(planner, "ask_model", boom)
     clips = [{"id": "a", "duration": 3.0}]
     words = {"a": [{"text": "Amazing", "start": 0.2, "end": 0.8, "clipId": "a"}]}
-    edl, source, caption = planner.plan(clips, words, {})
+    edl, source, caption, used = planner.plan(clips, words, {})
     assert caption.startswith("Amazing")
-    assert source == "fallback" and edl["segments"] and edl["captions"][0]["words"][0]["emphasis"]
+    assert used is None and source == "fallback" and edl["segments"] and edl["captions"][0]["words"][0]["emphasis"]
 
 
 def _event(method, path, body=None):

@@ -64,6 +64,20 @@ data "aws_iam_policy_document" "api" {
     "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut"]
     resources = [aws_cognito_user_pool.main.arn]
   }
+  statement {
+    # A tiny request per model shows in Settings which models this account can reach.
+    actions = ["bedrock:InvokeModel"]
+    resources = [
+      "arn:aws:bedrock:*::foundation-model/anthropic.*",
+      "arn:aws:bedrock:*::foundation-model/openai.*",
+      "arn:aws:bedrock:*:${local.account_id}:inference-profile/*",
+      "arn:aws:bedrock:::inference-profile/*",
+    ]
+  }
+  statement {
+    actions   = ["aws-marketplace:ViewSubscriptions", "aws-marketplace:Subscribe"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -131,12 +145,13 @@ data "aws_iam_policy_document" "worker" {
     actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     resources = [
       "arn:aws:bedrock:*::foundation-model/anthropic.*",
+      "arn:aws:bedrock:*::foundation-model/openai.*",
       "arn:aws:bedrock:*:${local.account_id}:inference-profile/*",
       "arn:aws:bedrock:::inference-profile/*",
     ]
   }
   statement {
-    # Lets Bedrock enable the Anthropic model on first use.
+    # Lets Bedrock enable a model (Anthropic or OpenAI) on first use.
     actions   = ["aws-marketplace:ViewSubscriptions", "aws-marketplace:Subscribe"]
     resources = ["*"]
   }

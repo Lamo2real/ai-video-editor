@@ -14,7 +14,7 @@ import boto3
 from boto3.dynamodb.conditions import Attr, Key
 
 from . import common as c
-from . import monetization, platforms, store
+from . import ai, learning, monetization, platforms, store
 
 log = logging.getLogger()
 
@@ -280,51 +280,64 @@ def stats_for(uid: str) -> dict:
 
 # ---- learning ------------------------------------------------------------------------------------
 
-LEARN_PROMPT = """You coach a short-form video creator. Below are their published videos with the edit
-choices the app made and how each performed. Find what the best performers do differently from the worst
-(hook, number and length of shots, zooms, sound effects, captions, topic, total length, caption text).
-Write at most 8 short, concrete rules the AI editor should follow for this creator's next videos.
-Plain text, one rule per line, no preamble. If there is too little data, give the 3 safest rules."""
+LEARN_PROMPT = """You coach a short-form video creator. Below are their recently published videos, best first,
+with the measurable edit choices of each (shot count and on-screen length, zoom and sound share, how shots
+are joined, timelapses, the opening words) and how each performed. "score" is views adjusted for the video's
+age and boosted by likes, comments and shares. "userEdited" means the creator changed the AI's edit by hand
+before posting: weigh those choices strongly, they show the creator's taste.
+Find what the best performers do differently from the rest. Write at most 8 short, concrete rules the AI
+editor should follow for this creator's next videos, with numbers where you can (for example shot length or
+how many zooms). Plain text, one rule per line, no preamble. If there is too little data, give the 3 safest
+rules."""
 
 
-def _edit_summary(p: dict) -> dict:
-    edl = p.get("edl") or {}
-    segs = edl.get("segments") or []
-    caps = edl.get("captions") or []
-    durs = [s["out"] - s["in"] for s in segs]
-    return {
-        "title": p["title"], "shots": len(segs), "length": round(sum(durs), 1),
-        "avgShot": round(sum(durs) / len(durs), 2) if durs else 0,
-        "punchIns": sum(1 for s in segs if (s.get("zoom") or {}).get("to", 1) >= 1.2),
-        "sfx": [s.get("sfx") for s in segs if s.get("sfx")],
-        "hook": " ".join(w["text"] for cap in caps[:2] for w in cap["words"]),
-        "caption": (p.get("caption") or "")[:300],
-    }
-
-
-def learn_user(uid: str) -> None:
+def _learn_rows(uid: str) -> list[dict]:
     rows = []
     for p in store.list_for(uid):
-        pubs = [x for x in (p.get("publications") or []) if x.get("stats")]
-        if not pubs:
+        pubs = [x for x in (p.get("publications") or []) if x.get("stats") and x.get("publishedAt")]
+        if not pubs or not (p.get("edl") or {}).get("segments"):
             continue
         t = dict(ZERO)
         for x in pubs:
             t = _add(t, x["stats"])
-        rows.append({**_edit_summary(p), "results": t})
-    if not rows:
+        rows.append({"project": p, "totals": t, "publishedAt": min(x["publishedAt"] for x in pubs)})
+    return rows
+
+
+def learn_user(uid: str) -> None:
+    ranked = learning.rank(_learn_rows(uid))
+    if not ranked:
         return
-    rows.sort(key=lambda r: r["results"]["views"], reverse=True)
-    from anthropic import AnthropicBedrock
-    client = AnthropicBedrock(aws_region=c.BEDROCK_REGION)
-    msg = client.messages.create(model=c.MODEL_ID, max_tokens=4000, system=LEARN_PROMPT,
-                                 output_config={"effort": "medium"},
-                                 messages=[{"role": "user", "content": json.dumps(rows[:40])}])
-    if msg.stop_reason == "refusal":
-        return
-    text = "".join(b.text for b in msg.content if b.type == "text").strip()[:3000]
-    if text:
-        c.table().put_item(Item={"pk": f"USER#{uid}", "sk": "INSIGHTS", "text": text, "updatedAt": c.now_iso()})
+    top = ranked[:learning.top_count(len(ranked))]
+    profile = learning.style_profile([r["project"]["edl"] for r in top])
+    best = top[0]["project"]
+    summary = [{
+        "title": r["project"]["title"], "score": r["score"], "ageDays": r["ageDays"], "results": r["totals"],
+        "userEdited": bool(r["project"].get("userEdited")), "caption": (r["project"].get("caption") or "")[:300],
+        **learning.edit_facts(r["project"]["edl"]),
+    } for r in ranked[:40]]
+
+    rules = ""
+    try:
+        text, _used = ai.complete(ai.user_model(uid), LEARN_PROMPT, [("text", json.dumps(summary))],
+                                  max_tokens=4000, effort="medium")
+        rules = text.strip()[:3000]
+    except Exception:  # noqa: BLE001 - the measured profile below is still worth keeping
+        log.exception("writing rules failed for %s", uid)
+    c.table().put_item(Item={
+        "pk": f"USER#{uid}", "sk": "INSIGHTS", "text": rules, "updatedAt": c.now_iso(),
+        "profile": json.dumps(profile), "profileText": learning.profile_text(profile),
+        "example": learning.example_edit(best["edl"]), "exampleTitle": best["title"],
+        "basedOn": [r["project"]["title"] for r in top],
+    })
+
+
+def planner_brief(uid: str) -> str:
+    item = c.table().get_item(Key={"pk": f"USER#{uid}", "sk": "INSIGHTS"}).get("Item")
+    if not item:
+        return ""
+    return learning.brief(item.get("text", ""), json.loads(item.get("profile") or "{}"),
+                          list(item.get("example") or []), item.get("exampleTitle", ""))
 
 
 def learn_all(_event=None) -> dict:
@@ -339,4 +352,6 @@ def learn_all(_event=None) -> dict:
 
 def insights(uid: str) -> dict:
     item = c.table().get_item(Key={"pk": f"USER#{uid}", "sk": "INSIGHTS"}).get("Item")
-    return {"text": item.get("text", "") if item else "", "updatedAt": item.get("updatedAt") if item else None}
+    item = item or {}
+    return {"text": item.get("text", ""), "updatedAt": item.get("updatedAt"),
+            "profileText": item.get("profileText", ""), "basedOn": list(item.get("basedOn") or [])}

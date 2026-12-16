@@ -1,5 +1,5 @@
 // In-memory backend for VITE_MOCK=1, so the whole flow can be clicked through without AWS.
-import type { Api, AppUser, Caption, Clip, Connection, Counts, Edl, Platform, Project, Segment, Stats } from "./types";
+import type { Api, AppUser, Caption, Clip, Connection, Counts, Edl, Models, Platform, Project, Segment, Stats } from "./types";
 import { PLATFORMS } from "./types";
 import { ApiError } from "./client";
 
@@ -16,6 +16,17 @@ const SAMPLE_WORDS = [
 
 export function createMockApi(): Api {
   const projects = new Map<string, Project>();
+  const models: Models = {
+    selected: "global.openai.gpt-6.3-astra",
+    default: "global.openai.gpt-6.3-astra",
+    fallback: "global.anthropic.claude-fable-5-1",
+    models: [
+      { id: "global.openai.gpt-6.3-astra", name: "GPT-6.3 Astra", maker: "OpenAI", note: "OpenAI's newest flagship. Sees your frames and plans the whole edit.", available: true },
+      { id: "global.anthropic.claude-fable-5-2", name: "Claude Fable 5.2", maker: "Anthropic", note: "Anthropic's most capable model. Careful, detailed edits.", available: true },
+      { id: "global.anthropic.claude-opus-5-5", name: "Claude Opus 5.5", maker: "Anthropic", note: "Strong all-rounder, a little faster.", available: false },
+      { id: "global.anthropic.claude-fable-5-1", name: "Claude Fable 5.1", maker: "Anthropic", note: "The model Cutline used first. Also the backup when another model is unavailable.", available: true },
+    ],
+  };
   const OWNER = "owner@example.com";
   const people = new Map<string, AppUser>([
     [OWNER, { email: OWNER, role: "owner", status: "active", since: "2026-11-02T09:00:00Z" }],
@@ -307,7 +318,19 @@ export function createMockApi(): Api {
       return {
         text: "Your best videos open with the finished result in the first second, keep shots near 1.5 seconds, and put the product name on screen in big letters. Videos with a punch-in on the main point kept people watching 20% longer.",
         updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        profileText: "Your best 3 edits use about 16 shots of 1.4 s, 22 s in total; zoom on 38% of shots; a sound on 25%; joins: 80% cuts, 15% whips, 5% zoom throughs; 1 timelapse.",
+        basedOn: ["Kitchen reveal", "Morning routine", "Desk setup"],
       };
+    },
+    async getModels() {
+      await wait(200);
+      return clone(models);
+    },
+    async selectModel(id) {
+      await wait(200);
+      if (!models.models.some((m) => m.id === id)) throw new ApiError("Choose one of the listed models.", 400);
+      models.selected = id;
+      return clone(models);
     },
     async listProjects() {
       await wait(250);
@@ -378,6 +401,8 @@ export function createMockApi(): Api {
       if (!p.clips.some((c) => c.status === "uploaded")) throw new ApiError("Add at least one clip first.", 400);
       void process(id, ["transcribing", "planning", "rendering"], (q) => {
         q.edl = buildEdl(q);
+        q.planModel = models.models.find((m) => m.id === models.selected)?.name ?? null;
+        q.userEdited = false;
         q.suggestedCaption = "The 5 things I would never live without in my apartment. Number 3 changed everything.\n\n#apartment #homesetup #minimalism";
       });
       await wait(50);
@@ -386,6 +411,7 @@ export function createMockApi(): Api {
     async saveEdl(id, edl) {
       const p = get(id);
       p.edl = clone(edl);
+      p.userEdited = true;
       return touch(p);
     },
     async render(id) {

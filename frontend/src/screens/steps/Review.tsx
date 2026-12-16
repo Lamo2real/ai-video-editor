@@ -140,6 +140,10 @@ export function Review({ project, setProject, goTo }: StepProps) {
         <div className="step-intro">
           <h2>Check your video</h2>
           <p>Happy with it? Go to the next step. Want a change? Tap a shot or a caption.</p>
+          <p className="muted small edited-by">
+            {project.planModel ? `Edited by ${project.planModel}` : "Edited by Cutline's built-in editor"}
+            {project.userEdited ? ", then changed by you" : ""}
+          </p>
         </div>
 
         <div className="segmented" role="tablist" aria-label="What to change">

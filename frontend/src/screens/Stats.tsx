@@ -180,10 +180,16 @@ export function Stats() {
         </>
       )}
 
-      {insights?.text && (
+      {(insights?.text || insights?.profileText) && (
         <div className="insight-card">
-          <span className="insight-label">What Cutline learned from your best videos</span>
-          <p>{insights.text}</p>
+          <span className="insight-label">What Cutline learned from your best recent videos</span>
+          {insights.profileText && <p className="insight-profile">{insights.profileText}</p>}
+          {insights.text && <p>{insights.text}</p>}
+          {insights.basedOn && insights.basedOn.length > 0 && (
+            <span className="muted small">
+              Learned from {insights.basedOn.join(", ")}. Your next videos are edited to match.
+            </span>
+          )}
         </div>
       )}
 
