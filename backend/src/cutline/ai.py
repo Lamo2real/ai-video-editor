@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from functools import lru_cache
 
 import boto3
@@ -183,15 +183,29 @@ def _probe(model: str) -> bool:
         return True  # slow, throttled or cut short: the model is there
 
 
+# The Settings screen must answer well inside the API's 15 second limit, so checks get this long at most.
+PROBE_BUDGET = 6.0
+
+
 def availability(refresh: bool = False) -> dict[str, bool]:
+    """Which models answer, checked at most every 6 hours. Never fails and never waits long: a model
+    whose check is still running, or any problem with the check itself, counts as available."""
     key = {"pk": "APP", "sk": "MODEL_STATUS"}
-    item = c.table().get_item(Key=key).get("Item")
-    if item and not refresh and time.time() - float(item.get("checkedAt", 0)) < STATUS_TTL:
-        return {k: bool(v) for k, v in item.get("models", {}).items()}
-    with ThreadPoolExecutor(max_workers=len(MODELS)) as pool:
-        status = dict(zip(BY_ID, pool.map(_probe, BY_ID)))
-    c.table().put_item(Item={**key, "models": status, "checkedAt": int(time.time())})
-    return status
+    try:
+        item = c.table().get_item(Key=key).get("Item")
+        if item and not refresh and time.time() - float(item.get("checkedAt", 0)) < STATUS_TTL:
+            return {k: bool(v) for k, v in item.get("models", {}).items()}
+        pool = ThreadPoolExecutor(max_workers=len(MODELS))
+        futures = {m: pool.submit(_probe, m) for m in BY_ID}
+        wait(futures.values(), timeout=PROBE_BUDGET)
+        pool.shutdown(wait=False)
+        status = {m: (f.result() if f.done() and not f.exception() else True) for m, f in futures.items()}
+        if all(f.done() for f in futures.values()):
+            c.table().put_item(Item={**key, "models": status, "checkedAt": int(time.time())})
+        return status
+    except Exception:  # noqa: BLE001
+        log.exception("model check failed")
+        return {m: True for m in BY_ID}
 
 
 def models_for(uid: str) -> dict:
