@@ -73,10 +73,11 @@ def env(monkeypatch):
     return table, cog
 
 
-def call(method, path, email, body=None):
+def call(method, path, email, body=None, act_as=None):
     event = {"requestContext": {"http": {"method": method},
                                 "authorizer": {"jwt": {"claims": {"sub": "s-" + email, "email": email}}}},
-             "rawPath": "/api" + path, "body": json.dumps(body) if body is not None else None}
+             "rawPath": "/api" + path, "body": json.dumps(body) if body is not None else None,
+             "headers": {"x-cutline-as": act_as} if act_as else {}}
     res = api.handler(event, None)
     return res["statusCode"], json.loads(res["body"])
 
@@ -124,3 +125,26 @@ def test_owner_cannot_be_removed_or_disabled(env):
     assert call("DELETE", f"/users/{OWNER}", OWNER)[0] == 400
     assert call("PATCH", f"/users/{OWNER}", OWNER, {"enabled": False})[0] == 400
     assert call("DELETE", "/users/ghost%40example.com", OWNER)[0] == 404
+
+
+def test_owner_works_on_someone_elses_videos(env, monkeypatch):
+    _table, cog = env
+    cog.add("jamie@example.com", "sub-jamie")
+    seen = []
+    monkeypatch.setattr(api.store, "list_for", lambda uid: seen.append(uid) or [])
+    assert call("GET", "/projects", OWNER, act_as="jamie@example.com")[0] == 200
+    assert call("GET", "/projects", OWNER)[0] == 200
+    assert seen == ["sub-jamie", "s-" + OWNER]
+
+
+def test_acting_as_is_owner_only_and_limited(env, monkeypatch):
+    _table, cog = env
+    cog.add("jamie@example.com", "sub-jamie")
+    cog.add("sam@example.com", "sub-sam")
+    monkeypatch.setattr(api.store, "list_for", lambda uid: [])
+    status, body = call("GET", "/projects", "sam@example.com", act_as="jamie@example.com")
+    assert status == 403 and "owner" in body["error"]
+    status, body = call("POST", "/projects/abcdef123456/publish", OWNER, {"platforms": []}, act_as="jamie@example.com")
+    assert status == 403 and "own account" in body["error"]
+    assert call("GET", "/connections", OWNER, act_as="jamie@example.com")[0] == 403
+    assert call("GET", "/projects", OWNER, act_as="nobody@example.com")[0] == 404

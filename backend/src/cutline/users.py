@@ -93,6 +93,17 @@ def _row(email: str, account: dict | None, invite: dict | None) -> dict:
     return {"email": email, "role": role, "status": status, "since": since}
 
 
+def sub_for(email: str) -> str:
+    """The account id of a person, so the owner can work on their videos."""
+    email = normalize_email(email)
+    res = _cognito().list_users(UserPoolId=_pool(), Filter=f'email = "{email}"', Limit=5)
+    for u in res.get("Users", []):
+        attrs = {a["Name"]: a["Value"] for a in u.get("Attributes", [])}
+        if attrs.get("email", "").lower() == email and attrs.get("sub"):
+            return attrs["sub"]
+    raise LookupError("That person has not created their account yet, so there are no videos to open.")
+
+
 def list_users() -> list[dict]:
     accounts, invites = _cognito_users(), _invites()
     emails = set(accounts) | set(invites) | ({owner_email()} if owner_email() else set())

@@ -1,3 +1,4 @@
+import { actingAs } from "../lib/actingAs";
 // In-memory backend for VITE_MOCK=1, so the whole flow can be clicked through without AWS.
 import type { Api, AppUser, Caption, Clip, Connection, Counts, Edl, Models, Platform, Project, Segment, Stats } from "./types";
 import { PLATFORMS } from "./types";
@@ -15,7 +16,13 @@ const SAMPLE_WORDS = [
 ];
 
 export function createMockApi(): Api {
-  const projects = new Map<string, Project>();
+  // One store per account, so the owner opening someone's videos sees theirs.
+  const stores = new Map<string, Map<string, Project>>();
+  const bag = () => {
+    const who = actingAs() ?? "";
+    if (!stores.has(who)) stores.set(who, new Map());
+    return stores.get(who)!;
+  };
   const models: Models = {
     selected: "global.openai.gpt-6.3-astra",
     default: "global.openai.gpt-6.3-astra",
@@ -43,7 +50,7 @@ export function createMockApi(): Api {
   const clone = <T>(v: T): T => structuredClone(v);
 
   function get(id: string) {
-    const p = projects.get(id);
+    const p = bag().get(id);
     if (!p) throw new ApiError("This video no longer exists.", 404);
     return p;
   }
@@ -177,7 +184,7 @@ export function createMockApi(): Api {
     });
     const sum = (n: number) => daily.slice(-n).reduce((s, d) => s + d.views, 0);
     const followers: Record<Platform, number> = { youtube: 812, instagram: 2310, facebook: 140, tiktok: 6450 };
-    const posted = [...projects.values()].filter((p) => p.publications?.some((x) => x.status === "published"));
+    const posted = [...bag().values()].filter((p) => p.publications?.some((x) => x.status === "published"));
     const demoVideos = [
       { title: "5 apartment essentials", views: 48200, rate: 0.081 },
       { title: "Desk setup tour", views: 21900, rate: 0.064 },
@@ -250,10 +257,12 @@ export function createMockApi(): Api {
 
   return {
     async listConnections() {
+      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
       await wait(200);
       return listConn();
     },
     async startConnection(platform) {
+      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
       await wait(300);
       const c = connections.get(platform)!;
       if (c.status === "needs_setup") throw new ApiError("This platform is not set up yet.", 400);
@@ -263,11 +272,13 @@ export function createMockApi(): Api {
       return { authorizeUrl: `${location.pathname}#/settings?connected=${platform}` };
     },
     async disconnect(platform) {
+      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
       await wait(250);
       setConnected(platform, false);
       return listConn();
     },
     async publish(id, platforms, caption) {
+      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
       const p = get(id);
       if (!p.render) throw new ApiError("Make the video first.", 400);
       if (!platforms.length) throw new ApiError("Pick at least one account.", 400);
@@ -327,6 +338,7 @@ export function createMockApi(): Api {
       return clone(models);
     },
     async selectModel(id) {
+      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
       await wait(200);
       if (!models.models.some((m) => m.id === id)) throw new ApiError("Choose one of the listed models.", 400);
       models.selected = id;
@@ -334,7 +346,7 @@ export function createMockApi(): Api {
     },
     async listProjects() {
       await wait(250);
-      return [...projects.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
+      return [...bag().values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
     },
     async createProject(title) {
       await wait(200);
@@ -343,7 +355,7 @@ export function createMockApi(): Api {
         createdAt: now(), updatedAt: now(), clips: [], edl: null, render: null, voiceover: null,
         suggestedCaption: null, publications: [],
       };
-      projects.set(p.id, p);
+      bag().set(p.id, p);
       return clone(p);
     },
     async getProject(id) {
@@ -356,7 +368,7 @@ export function createMockApi(): Api {
       return touch(p);
     },
     async deleteProject(id) {
-      projects.delete(id);
+      bag().delete(id);
     },
     async addClip(id, file) {
       const p = get(id);

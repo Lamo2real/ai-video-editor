@@ -9,6 +9,8 @@ export interface Change {
   to?: Route;
   /** CSS selector of the part of the screen to highlight. */
   spot?: string;
+  /** Shown only to the owner (admin). */
+  ownerOnly?: boolean;
 }
 
 export interface Release {
@@ -24,6 +26,25 @@ export interface Release {
  * change people can notice; the app shows the unseen ones after it updates.
  */
 export const RELEASES: Release[] = [
+  {
+    id: "2026-12-16b",
+    date: "2026-12-16",
+    title: "Full access to everyone's videos for the admin",
+    changes: [
+      {
+        kind: "added",
+        text: "On the Users screen, Open videos lets you see, change, remake and delete any person's videos and see their stats.",
+        to: { name: "users" },
+        spot: "#people",
+        ownerOnly: true,
+      },
+      {
+        kind: "added",
+        text: "While you work on someone's account, a blue bar at the top says whose it is. Back to my account returns you to yours. Posting and connected accounts stay with them.",
+        ownerOnly: true,
+      },
+    ],
+  },
   {
     id: "2026-12-16a",
     date: "2026-12-16",
@@ -111,6 +132,14 @@ export const RELEASES: Release[] = [
 ];
 
 export const LATEST = RELEASES[0];
+
+/** Drops changes meant only for the owner, and releases left empty by that. */
+export function forViewer(releases: Release[], owner: boolean): Release[] {
+  if (owner) return releases;
+  return releases
+    .map((r) => ({ ...r, changes: r.changes.filter((c) => !c.ownerOnly) }))
+    .filter((r) => r.changes.length > 0);
+}
 
 /** Releases newer than the last one this person has seen. Nothing for a first visit. */
 export function unseenReleases(lastSeen: string | null, releases: Release[] = RELEASES): Release[] {

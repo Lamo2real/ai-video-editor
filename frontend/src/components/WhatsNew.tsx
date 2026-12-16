@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { go } from "../router";
 import { isMock } from "../config";
-import { KIND_LABEL, LATEST, RELEASES, isNewBuild, unseenReleases, type Change, type ChangeKind, type Release } from "../lib/releases";
+import { KIND_LABEL, LATEST, RELEASES, forViewer, isNewBuild, unseenReleases, type Change, type ChangeKind, type Release } from "../lib/releases";
 import { shortDate } from "../lib/format";
 import { Button } from "./ui";
 import { Icon } from "./Icon";
@@ -114,9 +114,9 @@ function Tour({ steps, onDone }: { steps: Change[]; onDone: () => void }) {
   );
 }
 
-export function WhatsNew() {
+export function WhatsNew({ owner }: { owner: boolean }) {
   const updateReady = useNewVersion();
-  const [shown, setShown] = useState<Release[]>(() => {
+  const [unseen, setShown] = useState<Release[]>(() => {
     const seen = localStorage.getItem(SEEN_KEY);
     if (!seen) localStorage.setItem(SEEN_KEY, LATEST.id);
     return unseenReleases(seen);
@@ -124,6 +124,7 @@ export function WhatsNew() {
   const [all, setAll] = useState(false);
   const [tour, setTour] = useState<Change[] | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  const shown = forViewer(unseen, owner);
   const open = shown.length > 0;
   const tourSteps = shown.flatMap(sorted).filter(canShow);
 

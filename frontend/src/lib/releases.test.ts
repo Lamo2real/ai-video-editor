@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RELEASES, isNewBuild, unseenReleases, type Release } from "./releases";
+import { RELEASES, forViewer, isNewBuild, unseenReleases, type Release } from "./releases";
 
 const r = (id: string): Release => ({ id, date: "2026-12-15", title: id, changes: [{ kind: "added", text: id }] });
 const list = [r("c"), r("b"), r("a")];
@@ -27,5 +27,14 @@ describe("release notes", () => {
     expect(isNewBuild("abc", "abc")).toBe(false);
     expect(isNewBuild(undefined, "abc")).toBe(false);
     expect(isNewBuild("def", "dev")).toBe(false);
+  });
+
+  it("hide admin-only changes from everyone else", () => {
+    const mixed: Release[] = [
+      { id: "b", date: "2026-12-16", title: "b", changes: [{ kind: "added", text: "admin", ownerOnly: true }] },
+      { id: "a", date: "2026-12-16", title: "a", changes: [{ kind: "added", text: "all" }, { kind: "added", text: "admin", ownerOnly: true }] },
+    ];
+    expect(forViewer(mixed, true)).toEqual(mixed);
+    expect(forViewer(mixed, false)).toEqual([{ ...mixed[1], changes: [{ kind: "added", text: "all" }] }]);
   });
 });
