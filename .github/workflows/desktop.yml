@@ -2,10 +2,10 @@ name: Desktop apps
 
 on:
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "frontend/public/icon-512.png"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "frontend/public/icon-512.png"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
   workflow_dispatch:
 
 permissions:

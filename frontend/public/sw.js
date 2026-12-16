@@ -1,6 +1,6 @@
 // Caches the app shell only. API calls and media always go to the network.
-const CACHE = "cutline-shell-v1";
-const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
+const CACHE = "cutline-shell-v2";
+const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/mark.svg", "/mark-192.png", "/mark-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

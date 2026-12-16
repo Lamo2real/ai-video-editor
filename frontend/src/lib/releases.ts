@@ -27,6 +27,18 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-16d",
+    date: "2026-12-16",
+    title: "A new Cutline logo",
+    changes: [
+      {
+        kind: "changed",
+        text: "Cutline has a new, simpler logo: a circle cut in two. You'll see it here, on your home screen icon and in the desktop app after its next update.",
+        spot: ".brand",
+      },
+    ],
+  },
+  {
     id: "2026-12-16c",
     date: "2026-12-16",
     title: "AI editor list loads every time",
