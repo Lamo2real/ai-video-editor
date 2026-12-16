@@ -27,6 +27,25 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-17a",
+    date: "2026-12-17",
+    title: "Drag clips in from anywhere",
+    changes: [
+      {
+        kind: "added",
+        text: "On Add clips, drag videos straight from a folder or your desktop and let go anywhere on the page. The screen shows how many clips you're adding before you drop them.",
+      },
+      {
+        kind: "fixed",
+        text: "A file dropped outside the drop area no longer opens in the browser and takes you out of Cutline.",
+      },
+      {
+        kind: "removed",
+        text: "The small line and dot under the step bar, which didn't point at anything.",
+      },
+    ],
+  },
+  {
     id: "2026-12-16d",
     date: "2026-12-16",
     title: "A new Cutline logo",

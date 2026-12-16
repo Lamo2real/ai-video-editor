@@ -305,16 +305,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
   .step-current { flex: 1; }
 }
 
-/* Signature: the cut line, a hairline with a node that links one card to the next */
-.flow-body { position: relative; padding-top: var(--s5); }
-.flow-body::before {
-  content: ""; position: absolute; top: 0; left: 50%; width: 1px; height: var(--s5);
-  background: linear-gradient(var(--line-strong), rgb(22 26 34 / 0.04));
-}
-.flow-body::after {
-  content: ""; position: absolute; top: calc(var(--s5) - 4px); left: calc(50% - 3.5px); width: 7px; height: 7px; border-radius: 50%;
-  background: #fff; box-shadow: 0 0 0 1px var(--line-strong);
-}
+.flow-body { padding-top: var(--s5); }
 
 .step-panel { display: grid; gap: var(--s5); max-width: 680px; }
 .step-intro { display: grid; gap: var(--s2); }
@@ -328,15 +319,71 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 
 /* Add clips */
 .dropzone {
-  display: grid; justify-items: center; gap: var(--s2); text-align: center;
+  display: grid; justify-items: center; gap: var(--s4); text-align: center;
   padding: var(--s7) var(--s5);
-  border: 1.5px dashed rgb(22 26 34 / 0.18); border-radius: var(--r-xl);
+  border: 1.5px dashed rgb(22 26 34 / 0.16); border-radius: var(--r-xl);
   color: var(--text-2);
-  transition: border-color 180ms var(--ease), background-color 180ms var(--ease), transform 220ms var(--ease);
+  transition: border-color 180ms var(--ease), background-color 180ms var(--ease);
 }
-.dropzone strong { color: var(--text); font-weight: 500; font-size: var(--fs-lg); }
-.dropzone .btn { margin-top: var(--s3); }
-.dropzone.is-over { border-color: var(--accent); background: rgb(233 239 254 / 0.8); transform: scale(1.01); }
+.dropzone-text { display: grid; gap: var(--s1); max-width: 44ch; }
+.dropzone-text p { margin: 0; }
+.dropzone-title { color: var(--text); font: 500 var(--fs-lg) var(--font-display); letter-spacing: -0.01em; }
+.dropzone.is-over { border-color: var(--accent); background: rgb(233 239 254 / 0.8); }
+/* Once clips are in, the area steps back into one row so the list leads. */
+.dropzone.is-compact { grid-template-columns: auto minmax(0, 1fr) auto; justify-items: start; text-align: left; padding: var(--s4) var(--s5); }
+.dropzone.is-compact .dropzone-text .small { display: none; }
+.dropzone.is-compact .clip-stack { transform: scale(0.72); margin: -10px -6px; }
+@media (max-width: 699px) {
+  .dropzone.is-compact { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+}
+.on-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .on-touch { display: inline; }
+  .on-pointer { display: none; }
+}
+
+/* Three clip cards, fanned. They spread apart while files hover, making room for more. */
+.clip-stack { position: relative; display: block; width: 112px; height: 76px; flex: none; }
+.clip-card {
+  position: absolute; left: 50%; bottom: 4px; width: 44px; height: 60px; margin-left: -22px;
+  border-radius: 10px; background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 0 0 1px rgb(22 26 34 / 0.1), 0 6px 14px rgb(22 26 34 / 0.12);
+  transform-origin: 50% 100%;
+  transition: transform 320ms var(--ease);
+}
+.clip-card.c1 { transform: rotate(-15deg) translateX(-14px); background: #d9e0ef; }
+.clip-card.c2 { transform: rotate(13deg) translateX(14px); background: #bfcbe6; }
+.clip-card.c3 { display: grid; place-items: center; background: var(--accent); color: #fff; transform: translateY(-2px); }
+.is-over .clip-card.c1, .drop-target .clip-card.c1 { transform: rotate(-24deg) translateX(-26px); }
+.is-over .clip-card.c2, .drop-target .clip-card.c2 { transform: rotate(22deg) translateX(26px); }
+.is-over .clip-card.c3, .drop-target .clip-card.c3 { transform: translateY(-10px); }
+
+/* The whole window while files are dragged over it: let go anywhere. */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: grid;
+  padding: calc(env(safe-area-inset-top) + var(--s5)) var(--s5) calc(env(safe-area-inset-bottom) + var(--s5));
+  background: rgb(238 240 244 / 0.55);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  animation: drop-in 160ms var(--ease) both;
+  pointer-events: none;
+}
+.drop-target {
+  display: grid; place-content: center; justify-items: center; gap: var(--s2); text-align: center;
+  border: 2px dashed var(--accent); border-radius: var(--r-xl);
+  background: rgb(233 239 254 / 0.5);
+  animation: drop-target-in 220ms var(--ease) both;
+}
+.drop-target .clip-stack { transform: scale(1.4); margin-bottom: var(--s6); }
+.drop-target p { margin: 0; }
+.drop-title { color: var(--text); font: 500 var(--fs-xl) var(--font-display); letter-spacing: -0.02em; }
+.drop-overlay.is-wrong .drop-target { border-color: rgb(22 26 34 / 0.25); background: rgb(255 255 255 / 0.4); }
+.drop-overlay.is-wrong .clip-card.c3 { background: var(--text-3); }
+@keyframes drop-in { from { opacity: 0; } }
+@keyframes drop-target-in { from { opacity: 0; transform: scale(0.985); } }
+@media (prefers-reduced-motion: reduce) {
+  .drop-overlay, .drop-target { animation: none; }
+  .clip-card { transition: none; }
+}
 .clip-list { list-style: none; margin: 0; padding: 0; display: grid; border-radius: var(--r-lg); overflow: hidden; }
 .clip-row { display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); min-height: 60px; }
 .clip-row + .clip-row { border-top: 1px solid var(--line); }
