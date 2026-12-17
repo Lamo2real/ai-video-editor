@@ -1,20 +1,28 @@
 """Who may use Cutline, and the owner's user management.
 
 - The owner is the account whose email equals OWNER_EMAIL (set from a GitHub secret, never committed).
-- Everyone else needs an invite: the owner adds their email, then they sign up with it.
-- Invites live in DynamoDB (pk "INVITE", sk "EMAIL#<email>"); accounts live in Cognito.
+- Everyone else is invited by the owner: Cognito creates the account and emails them a link that signs
+  them in (see emails.py). Nobody can sign up on their own.
+- Invites live in DynamoDB (pk "INVITE", sk "EMAIL#<email>", with the person's name); accounts live in
+  Cognito. Older invites made before invite emails existed have no account until the owner sends one.
 """
 from __future__ import annotations
 
 import os
 import re
+import secrets
+import string
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 from . import common as c
 
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
+# The invite link works this long (Cognito's temporary password lifetime, set in auth.tf).
+INVITE_DAYS = 7
 
 
 def owner_email() -> str:
@@ -30,6 +38,15 @@ def normalize_email(raw) -> str:
     if not EMAIL.match(email):
         raise ValueError("That is not a valid email address.")
     return email
+
+
+def normalize_name(raw) -> str:
+    name = " ".join(str(raw or "").split())
+    if not name:
+        raise ValueError("Type their name.")
+    if len(name) > 60:
+        raise ValueError("Keep the name under 60 characters.")
+    return name
 
 
 def is_owner(email: str | None) -> bool:
@@ -65,8 +82,11 @@ def _cognito_users() -> dict[str, dict]:
             attrs = {a["Name"]: a["Value"] for a in u.get("Attributes", [])}
             email = attrs.get("email", "").lower()
             if email:
+                modified = u.get("UserLastModifiedDate") or u["UserCreateDate"]
                 out[email] = {"username": u["Username"], "sub": attrs.get("sub"), "enabled": u.get("Enabled", True),
                               "confirmed": u.get("UserStatus") == "CONFIRMED",
+                              "waiting": u.get("UserStatus") == "FORCE_CHANGE_PASSWORD",
+                              "name": attrs.get("name"), "modified": modified,
                               "createdAt": u["UserCreateDate"].isoformat().replace("+00:00", "Z")}
         if not res.get("PaginationToken"):
             return out
@@ -87,10 +107,17 @@ def _row(email: str, account: dict | None, invite: dict | None) -> dict:
             status = "invited"
         elif not account["enabled"]:
             status = "disabled"
+        elif account["confirmed"]:
+            status = "active"
+        elif account["waiting"] and datetime.now(timezone.utc) - account["modified"] > timedelta(days=INVITE_DAYS):
+            status = "expired"
         else:
-            status = "active" if account["confirmed"] else "invited"
+            status = "invited"
     since = (account or {}).get("createdAt") or (invite or {}).get("createdAt")
-    return {"email": email, "role": role, "status": status, "since": since}
+    name = (account or {}).get("name") or (invite or {}).get("name") or None
+    return {"email": email, "name": name, "role": role, "status": status, "since": since,
+            # Older invites have no account yet: their first invite email has not gone out.
+            "emailed": bool(account)}
 
 
 def sub_for(email: str) -> str:
@@ -119,14 +146,78 @@ def get_user(email: str) -> dict | None:
     return _row(email, accounts.get(email), invite)
 
 
-def invite(email: str) -> dict:
-    email = normalize_email(email)
+def _temp_password() -> str:
+    """The one-time password inside the invite link. Letters and digits only, so it is safe in a URL."""
+    chars = string.ascii_letters + string.digits
+    while True:
+        pw = "".join(secrets.choice(chars) for _ in range(20))
+        if any(ch.isdigit() for ch in pw) and any(ch.islower() for ch in pw) and any(ch.isupper() for ch in pw):
+            return pw
+
+
+def _send_invite(email: str, name: str | None, resend: bool) -> None:
+    attrs = [{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}]
+    if name:
+        attrs.append({"Name": "name", "Value": name})
+    args = {"UserPoolId": _pool(), "Username": email, "TemporaryPassword": _temp_password(),
+            "DesiredDeliveryMediums": ["EMAIL"]}
+    if resend:
+        args["MessageAction"] = "RESEND"
+    else:
+        args["UserAttributes"] = attrs
+    try:
+        _cognito().admin_create_user(**args)
+    except ClientError as err:
+        code = err.response.get("Error", {}).get("Code", "")
+        if code == "LimitExceededException":
+            raise ValueError("Today's email limit is reached. Try again tomorrow.") from err
+        if code == "UsernameExistsException":
+            raise ValueError("That email already has an account.") from err
+        if code == "InvalidParameterException":
+            raise ValueError("That email address can't receive an invite. Check it for typos.") from err
+        raise
+
+
+def invite(email: str, name=None) -> dict:
+    """Adds a person and emails them a link that signs them in."""
+    email, name = normalize_email(email), normalize_name(name)
     if is_owner(email):
         raise ValueError("That is your own account.")
-    existing = get_user(email)
-    if existing:
+    if get_user(email):
         raise ValueError("That person is already on the list.")
-    c.table().put_item(Item={**_invite_key(email), "email": email, "createdAt": c.now_iso()})
+    # The record comes first: Cognito's sign-up check (auth.py) looks for it.
+    c.table().put_item(Item={**_invite_key(email), "email": email, "name": name, "createdAt": c.now_iso()})
+    try:
+        _send_invite(email, name, resend=False)
+    except Exception:
+        c.table().delete_item(Key=_invite_key(email))
+        raise
+    return get_user(email)
+
+
+def resend(email: str) -> dict:
+    """Sends the invite email again with a fresh link, for someone who has not signed in yet."""
+    email = normalize_email(email)
+    row = get_user(email)
+    if not row or row["role"] == "owner":
+        raise LookupError("That person is not on the list.")
+    if row["status"] in ("active", "disabled"):
+        raise ValueError("They already have their account, so there is no invite to send.")
+    _send_invite(email, row.get("name"), resend=row["emailed"])
+    return get_user(email)
+
+
+def rename(email: str, name) -> dict:
+    email, name = normalize_email(email), normalize_name(name)
+    account = _cognito_users().get(email)
+    record = c.table().get_item(Key=_invite_key(email)).get("Item")
+    if not account and not record and not is_owner(email):
+        raise LookupError("That person is not on the list.")
+    if account:
+        _cognito().admin_update_user_attributes(UserPoolId=_pool(), Username=account["username"],
+                                                UserAttributes=[{"Name": "name", "Value": name}])
+    if record:
+        c.table().put_item(Item={**record, "name": name})
     return get_user(email)
 
 

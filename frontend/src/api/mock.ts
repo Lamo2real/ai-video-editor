@@ -1,6 +1,19 @@
 import { actingAs } from "../lib/actingAs";
 // In-memory backend for VITE_MOCK=1, so the whole flow can be clicked through without AWS.
-import type { Api, AppUser, Caption, Clip, Connection, Counts, Edl, Models, Platform, Project, Segment, Stats } from "./types";
+import type {
+  Api,
+  AppUser,
+  Caption,
+  Clip,
+  Connection,
+  Counts,
+  Edl,
+  Models,
+  Platform,
+  Project,
+  Segment,
+  Stats,
+} from "./types";
 import { PLATFORMS } from "./types";
 import { ApiError } from "./client";
 
@@ -28,22 +41,88 @@ export function createMockApi(): Api {
     default: "global.openai.gpt-6.3-astra",
     fallback: "global.anthropic.claude-fable-5-1",
     models: [
-      { id: "global.openai.gpt-6.3-astra", name: "GPT-6.3 Astra", maker: "OpenAI", note: "OpenAI's newest flagship. Sees your frames and plans the whole edit.", available: true },
-      { id: "global.anthropic.claude-fable-5-2", name: "Claude Fable 5.2", maker: "Anthropic", note: "Anthropic's most capable model. Careful, detailed edits.", available: true },
-      { id: "global.anthropic.claude-opus-5-5", name: "Claude Opus 5.5", maker: "Anthropic", note: "Strong all-rounder, a little faster.", available: false },
-      { id: "global.anthropic.claude-fable-5-1", name: "Claude Fable 5.1", maker: "Anthropic", note: "The model Cutline used first. Also the backup when another model is unavailable.", available: true },
+      {
+        id: "global.openai.gpt-6.3-astra",
+        name: "GPT-6.3 Astra",
+        maker: "OpenAI",
+        note: "OpenAI's newest flagship. Sees your frames and plans the whole edit.",
+        available: true,
+      },
+      {
+        id: "global.anthropic.claude-fable-5-2",
+        name: "Claude Fable 5.2",
+        maker: "Anthropic",
+        note: "Anthropic's most capable model. Careful, detailed edits.",
+        available: true,
+      },
+      {
+        id: "global.anthropic.claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        maker: "Anthropic",
+        note: "Strong all-rounder, a little faster.",
+        available: false,
+      },
+      {
+        id: "global.anthropic.claude-fable-5-1",
+        name: "Claude Fable 5.1",
+        maker: "Anthropic",
+        note: "The model Cutline used first. Also the backup when another model is unavailable.",
+        available: true,
+      },
     ],
   };
   const OWNER = "owner@example.com";
   const people = new Map<string, AppUser>([
-    [OWNER, { email: OWNER, role: "owner", status: "active", since: "2026-11-02T09:00:00Z" }],
-    ["sam.berg@example.com", { email: "sam.berg@example.com", role: "user", status: "active", since: "2026-11-20T14:12:00Z" }],
-    ["noor.ali@example.com", { email: "noor.ali@example.com", role: "user", status: "invited", since: "2026-12-10T08:30:00Z" }],
+    [
+      OWNER,
+      {
+        email: OWNER,
+        name: "Alex Owner",
+        role: "owner",
+        status: "active",
+        since: "2026-11-02T09:00:00Z",
+        emailed: true,
+      },
+    ],
+    [
+      "sam.berg@example.com",
+      {
+        email: "sam.berg@example.com",
+        name: "Sam Berg",
+        role: "user",
+        status: "active",
+        since: "2026-11-20T14:12:00Z",
+        emailed: true,
+      },
+    ],
+    [
+      "noor.ali@example.com",
+      {
+        email: "noor.ali@example.com",
+        name: "Noor Ali",
+        role: "user",
+        status: "invited",
+        since: "2026-12-15T08:30:00Z",
+        emailed: true,
+      },
+    ],
+    [
+      "lea.k@example.com",
+      {
+        email: "lea.k@example.com",
+        name: "Lea Kim",
+        role: "user",
+        status: "expired",
+        since: "2026-12-01T10:00:00Z",
+        emailed: true,
+      },
+    ],
   ]);
   const person = (email: string) => {
     const u = people.get(email.toLowerCase());
     if (!u) throw new ApiError("That person is not on the list.", 404);
-    if (u.role === "owner") throw new ApiError("The owner account cannot be changed.", 400);
+    if (u.role === "owner")
+      throw new ApiError("The owner account cannot be changed.", 400);
     return u;
   };
   const blobs = new Map<string, string>(); // upload key -> object URL
@@ -67,9 +146,14 @@ export function createMockApi(): Api {
       if (dur >= 8) {
         // Long take: one timelapse, like the real planner does for a slow process.
         segments.push({
-          id: uid(), clipId: clip.id, in: 0, out: Math.round(Math.min(dur, 16) * 100) / 100,
-          speed: 8, transition: segments.length ? "whip" : "cut",
-          zoom: { from: 1, to: 1.06, x: 0.5, y: 0.5 }, sfx: segments.length ? "whoosh" : null,
+          id: uid(),
+          clipId: clip.id,
+          in: 0,
+          out: Math.round(Math.min(dur, 16) * 100) / 100,
+          speed: 8,
+          transition: segments.length ? "whip" : "cut",
+          zoom: { from: 1, to: 1.06, x: 0.5, y: 0.5 },
+          sfx: segments.length ? "whoosh" : null,
         });
         continue;
       }
@@ -79,9 +163,22 @@ export function createMockApi(): Api {
           clipId: clip.id,
           in: Math.round(t * 100) / 100,
           out: Math.round(Math.min(dur, t + 1.6) * 100) / 100,
-          zoom: { from: 1, to: segments.length % 3 === 2 ? 1.25 : 1.08, x: 0.5, y: 0.45 },
-          sfx: segments.length === 0 ? null : segments.length % 3 === 2 ? "pop" : "whoosh",
-          transition: segments.length > 0 && t === 0 && segments.length % 2 === 0 ? "whip" : "cut",
+          zoom: {
+            from: 1,
+            to: segments.length % 3 === 2 ? 1.25 : 1.08,
+            x: 0.5,
+            y: 0.45,
+          },
+          sfx:
+            segments.length === 0
+              ? null
+              : segments.length % 3 === 2
+                ? "pop"
+                : "whoosh",
+          transition:
+            segments.length > 0 && t === 0 && segments.length % 2 === 0
+              ? "whip"
+              : "cut",
         });
       }
     }
@@ -95,16 +192,30 @@ export function createMockApi(): Api {
         emphasis: w === w.toUpperCase() && w.length > 1,
       }));
       t = start + ws.length * 0.3 + 0.2;
-      return { start, end: Math.round(t * 100) / 100, position: i === 0 ? "upper" : "lower", words };
+      return {
+        start,
+        end: Math.round(t * 100) / 100,
+        position: i === 0 ? "upper" : "lower",
+        words,
+      };
     });
     return {
-      version: 1, width: 1080, height: 1920, fps: 30, segments, captions,
+      version: 1,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      segments,
+      captions,
       audio: { originalGain: 1, voiceoverGain: 1, sfxGain: 0.7 },
     };
   }
 
   /** Walks a project through the processing stages, like the real pipeline. */
-  async function process(id: string, stages: Project["stage"][], after: (p: Project) => void) {
+  async function process(
+    id: string,
+    stages: Project["stage"][],
+    after: (p: Project) => void,
+  ) {
     const p = get(id);
     p.status = "processing";
     p.error = null;
@@ -119,7 +230,9 @@ export function createMockApi(): Api {
       url: first?.url ?? "",
       downloadUrl: first?.url ?? "",
       posterUrl: "",
-      duration: p.edl ? p.edl.segments.reduce((s, g) => s + g.out - g.in, 0) : 0,
+      duration: p.edl
+        ? p.edl.segments.reduce((s, g) => s + g.out - g.in, 0)
+        : 0,
       renderedAt: now(),
     };
     p.status = "ready";
@@ -128,16 +241,34 @@ export function createMockApi(): Api {
   }
 
   // ---- Phase 2 -------------------------------------------------------------------------------------
-  const ACCOUNT: Record<Platform, string> = { youtube: "Cutline Demo", instagram: "@cutline.demo", facebook: "Cutline Demo", tiktok: "@cutlinedemo" };
+  const ACCOUNT: Record<Platform, string> = {
+    youtube: "Cutline Demo",
+    instagram: "@cutline.demo",
+    facebook: "Cutline Demo",
+    tiktok: "@cutlinedemo",
+  };
   const NOTES: Partial<Record<Platform, string>> = {
-    tiktok: "Videos go to your TikTok inbox as drafts. Open TikTok to post them.",
-    instagram: "Needs an Instagram Professional account linked to a Facebook Page.",
+    tiktok:
+      "Videos go to your TikTok inbox as drafts. Open TikTok to post them.",
+    instagram:
+      "Needs an Instagram Professional account linked to a Facebook Page.",
   };
   const connections = new Map<Platform, Connection>(
-    PLATFORMS.map((platform) => [platform, {
-      platform, accountName: null, connectedAt: null, note: NOTES[platform] ?? null,
-      status: platform === "youtube" ? "connected" : platform === "facebook" ? "needs_setup" : "not_connected",
-    } as Connection]),
+    PLATFORMS.map((platform) => [
+      platform,
+      {
+        platform,
+        accountName: null,
+        connectedAt: null,
+        note: NOTES[platform] ?? null,
+        status:
+          platform === "youtube"
+            ? "connected"
+            : platform === "facebook"
+              ? "needs_setup"
+              : "not_connected",
+      } as Connection,
+    ]),
   );
   const yt = connections.get("youtube")!;
   yt.accountName = ACCOUNT.youtube;
@@ -155,7 +286,8 @@ export function createMockApi(): Api {
   async function runPublish(id: string, platforms: Platform[]) {
     const p = get(id);
     await wait(1500);
-    for (const pub of p.publications!) if (platforms.includes(pub.platform)) pub.status = "publishing";
+    for (const pub of p.publications!)
+      if (platforms.includes(pub.platform)) pub.status = "publishing";
     for (const platform of platforms) {
       await wait(1800);
       const pub = p.publications!.find((x) => x.platform === platform)!;
@@ -172,84 +304,185 @@ export function createMockApi(): Api {
   }
 
   function counts(views: number, rate = 0.06): Counts {
-    return { views, likes: Math.round(views * rate), comments: Math.round(views * rate * 0.12), shares: Math.round(views * rate * 0.2) };
+    return {
+      views,
+      likes: Math.round(views * rate),
+      comments: Math.round(views * rate * 0.12),
+      shares: Math.round(views * rate * 0.2),
+    };
   }
 
   function buildStats(): Stats {
-    const connected = PLATFORMS.filter((p) => connections.get(p)!.status === "connected");
+    const connected = PLATFORMS.filter(
+      (p) => connections.get(p)!.status === "connected",
+    );
     const daily = Array.from({ length: 90 }, (_, i) => {
       const d = new Date(Date.now() - (89 - i) * 86400000);
-      const wave = 600 + 450 * Math.sin(i / 6) + i * 28 + (i % 17 === 0 ? 3200 : 0);
-      return { date: d.toISOString().slice(0, 10), views: connected.length ? Math.max(0, Math.round(wave)) : 0 };
+      const wave =
+        600 + 450 * Math.sin(i / 6) + i * 28 + (i % 17 === 0 ? 3200 : 0);
+      return {
+        date: d.toISOString().slice(0, 10),
+        views: connected.length ? Math.max(0, Math.round(wave)) : 0,
+      };
     });
     const sum = (n: number) => daily.slice(-n).reduce((s, d) => s + d.views, 0);
-    const followers: Record<Platform, number> = { youtube: 812, instagram: 2310, facebook: 140, tiktok: 6450 };
-    const posted = [...bag().values()].filter((p) => p.publications?.some((x) => x.status === "published"));
+    const followers: Record<Platform, number> = {
+      youtube: 812,
+      instagram: 2310,
+      facebook: 140,
+      tiktok: 6450,
+    };
+    const posted = [...bag().values()].filter((p) =>
+      p.publications?.some((x) => x.status === "published"),
+    );
     const demoVideos = [
       { title: "5 apartment essentials", views: 48200, rate: 0.081 },
       { title: "Desk setup tour", views: 21900, rate: 0.064 },
       { title: "Morning coffee routine", views: 9300, rate: 0.052 },
     ];
     const videos = [
-      ...posted.map((p) => ({ title: p.title, id: p.id, poster: p.render?.posterUrl ?? "", views: 120, rate: 0.05 })),
+      ...posted.map((p) => ({
+        title: p.title,
+        id: p.id,
+        poster: p.render?.posterUrl ?? "",
+        views: 120,
+        rate: 0.05,
+      })),
       ...demoVideos.map((v, i) => ({ ...v, id: `demo${i}`, poster: "" })),
-    ].map((v, i) => {
-      const per = connected.map((platform, j) => ({
-        platform, url: `https://example.com/${platform}/${v.id}`, counts: counts(Math.round(v.views / (j + 1.6)), v.rate),
-      }));
-      const totals = per.reduce<Counts>((t, x) => ({
-        views: t.views + x.counts.views, likes: t.likes + x.counts.likes,
-        comments: t.comments + x.counts.comments, shares: t.shares + x.counts.shares,
-      }), { views: 0, likes: 0, comments: 0, shares: 0 });
-      return {
-        projectId: v.id, title: v.title, posterUrl: v.poster,
-        publishedAt: new Date(Date.now() - (i + 1) * 9 * 86400000).toISOString(),
-        totals, engagementRate: totals.views ? (totals.likes + totals.comments + totals.shares) / totals.views : 0,
-        platforms: per,
-      };
-    }).sort((a, b) => b.totals.views - a.totals.views);
+    ]
+      .map((v, i) => {
+        const per = connected.map((platform, j) => ({
+          platform,
+          url: `https://example.com/${platform}/${v.id}`,
+          counts: counts(Math.round(v.views / (j + 1.6)), v.rate),
+        }));
+        const totals = per.reduce<Counts>(
+          (t, x) => ({
+            views: t.views + x.counts.views,
+            likes: t.likes + x.counts.likes,
+            comments: t.comments + x.counts.comments,
+            shares: t.shares + x.counts.shares,
+          }),
+          { views: 0, likes: 0, comments: 0, shares: 0 },
+        );
+        return {
+          projectId: v.id,
+          title: v.title,
+          posterUrl: v.poster,
+          publishedAt: new Date(
+            Date.now() - (i + 1) * 9 * 86400000,
+          ).toISOString(),
+          totals,
+          engagementRate: totals.views
+            ? (totals.likes + totals.comments + totals.shares) / totals.views
+            : 0,
+          platforms: per,
+        };
+      })
+      .sort((a, b) => b.totals.views - a.totals.views);
     const all = sum(90) * 3;
     const isOn = (p: Platform) => connections.get(p)!.status === "connected";
     return {
-      updatedAt: connected.length ? new Date(Date.now() - 3 * 3600000).toISOString() : null,
-      periods: { thisMonth: counts(sum(14)), thisYear: counts(sum(90)), allTime: counts(all) },
+      updatedAt: connected.length
+        ? new Date(Date.now() - 3 * 3600000).toISOString()
+        : null,
+      periods: {
+        thisMonth: counts(sum(14)),
+        thisYear: counts(sum(90)),
+        allTime: counts(all),
+      },
       platforms: PLATFORMS.map((platform) => ({
-        platform, connected: isOn(platform), followers: isOn(platform) ? followers[platform] : null,
-        allTime: counts(isOn(platform) ? Math.round(all / Math.max(1, connected.length)) : 0),
+        platform,
+        connected: isOn(platform),
+        followers: isOn(platform) ? followers[platform] : null,
+        allTime: counts(
+          isOn(platform) ? Math.round(all / Math.max(1, connected.length)) : 0,
+        ),
       })),
       daily,
       videos: connected.length ? videos : [],
       monetization: [
         {
-          platform: "youtube", program: "YouTube Partner Program (Shorts)", status: isOn("youtube") ? "in_progress" : "not_connected",
+          platform: "youtube",
+          program: "YouTube Partner Program (Shorts)",
+          status: isOn("youtube") ? "in_progress" : "not_connected",
           requirements: [
-            { label: "Subscribers", current: isOn("youtube") ? 812 : null, target: 1000, unit: "subscribers", met: false },
-            { label: "Shorts views, last 90 days", current: isOn("youtube") ? 2_400_000 : null, target: 10_000_000, unit: "views", met: false },
+            {
+              label: "Subscribers",
+              current: isOn("youtube") ? 812 : null,
+              target: 1000,
+              unit: "subscribers",
+              met: false,
+            },
+            {
+              label: "Shorts views, last 90 days",
+              current: isOn("youtube") ? 2_400_000 : null,
+              target: 10_000_000,
+              unit: "views",
+              met: false,
+            },
           ],
-          estimate: isOn("youtube") ? "About 7 months at your current pace" : null,
+          estimate: isOn("youtube")
+            ? "About 7 months at your current pace"
+            : null,
           note: "A lower tier for fan funding opens at 500 subscribers and 3 million Shorts views in 90 days.",
-          sourceUrl: "https://support.google.com/youtube/answer/72851", checkedAt: "2026-12-14",
+          sourceUrl: "https://support.google.com/youtube/answer/72851",
+          checkedAt: "2026-12-14",
         },
         {
-          platform: "tiktok", program: "Creator Rewards Program", status: isOn("tiktok") ? "in_progress" : "not_connected",
+          platform: "tiktok",
+          program: "Creator Rewards Program",
+          status: isOn("tiktok") ? "in_progress" : "not_connected",
           requirements: [
-            { label: "Followers", current: isOn("tiktok") ? 6450 : null, target: 10000, unit: "followers", met: false },
-            { label: "Views, last 30 days", current: isOn("tiktok") ? 141_000 : null, target: 100_000, unit: "views", met: true },
+            {
+              label: "Followers",
+              current: isOn("tiktok") ? 6450 : null,
+              target: 10000,
+              unit: "followers",
+              met: false,
+            },
+            {
+              label: "Views, last 30 days",
+              current: isOn("tiktok") ? 141_000 : null,
+              target: 100_000,
+              unit: "views",
+              met: true,
+            },
           ],
-          estimate: isOn("tiktok") ? "About 3 months at your current pace" : null,
+          estimate: isOn("tiktok")
+            ? "About 3 months at your current pace"
+            : null,
           note: "Only videos longer than 1 minute earn money.",
-          sourceUrl: "https://www.tiktok.com/creator-academy", checkedAt: "2026-12-14",
+          sourceUrl: "https://www.tiktok.com/creator-academy",
+          checkedAt: "2026-12-14",
         },
         {
-          platform: "instagram", program: "Gifts on Reels", status: isOn("instagram") ? "eligible" : "not_connected",
-          requirements: [{ label: "Followers", current: isOn("instagram") ? 2310 : null, target: 500, unit: "followers", met: isOn("instagram") }],
-          estimate: null, note: "Subscriptions open at 10,000 followers.",
-          sourceUrl: "https://help.instagram.com/", checkedAt: "2026-12-14",
+          platform: "instagram",
+          program: "Gifts on Reels",
+          status: isOn("instagram") ? "eligible" : "not_connected",
+          requirements: [
+            {
+              label: "Followers",
+              current: isOn("instagram") ? 2310 : null,
+              target: 500,
+              unit: "followers",
+              met: isOn("instagram"),
+            },
+          ],
+          estimate: null,
+          note: "Subscriptions open at 10,000 followers.",
+          sourceUrl: "https://help.instagram.com/",
+          checkedAt: "2026-12-14",
         },
         {
-          platform: "facebook", program: "Content Monetization", status: "invite_only", requirements: [],
-          estimate: null, note: "Meta invites creators. There is no follower number to reach. Keep posting original Reels.",
-          sourceUrl: "https://www.facebook.com/business/help", checkedAt: "2026-12-14",
+          platform: "facebook",
+          program: "Content Monetization",
+          status: "invite_only",
+          requirements: [],
+          estimate: null,
+          note: "Meta invites creators. There is no follower number to reach. Keep posting original Reels.",
+          sourceUrl: "https://www.facebook.com/business/help",
+          checkedAt: "2026-12-14",
         },
       ],
     };
@@ -257,36 +490,66 @@ export function createMockApi(): Api {
 
   return {
     async listConnections() {
-      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
+      if (actingAs())
+        throw new ApiError(
+          "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+          403,
+        );
       await wait(200);
       return listConn();
     },
     async startConnection(platform) {
-      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
+      if (actingAs())
+        throw new ApiError(
+          "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+          403,
+        );
       await wait(300);
       const c = connections.get(platform)!;
-      if (c.status === "needs_setup") throw new ApiError("This platform is not set up yet.", 400);
+      if (c.status === "needs_setup")
+        throw new ApiError("This platform is not set up yet.", 400);
       // Mock "login": pretend the user approved, then come straight back to Settings.
       setConnected(platform, true);
-      if (platform === "instagram" || platform === "facebook") setConnected(platform === "instagram" ? "facebook" : "instagram", true);
-      return { authorizeUrl: `${location.pathname}#/settings?connected=${platform}` };
+      if (platform === "instagram" || platform === "facebook")
+        setConnected(platform === "instagram" ? "facebook" : "instagram", true);
+      return {
+        authorizeUrl: `${location.pathname}#/settings?connected=${platform}`,
+      };
     },
     async disconnect(platform) {
-      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
+      if (actingAs())
+        throw new ApiError(
+          "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+          403,
+        );
       await wait(250);
       setConnected(platform, false);
       return listConn();
     },
     async publish(id, platforms, caption) {
-      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
+      if (actingAs())
+        throw new ApiError(
+          "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+          403,
+        );
       const p = get(id);
       if (!p.render) throw new ApiError("Make the video first.", 400);
-      if (!platforms.length) throw new ApiError("Pick at least one account.", 400);
+      if (!platforms.length)
+        throw new ApiError("Pick at least one account.", 400);
       p.suggestedCaption = caption;
-      const others = (p.publications ?? []).filter((x) => !platforms.includes(x.platform));
+      const others = (p.publications ?? []).filter(
+        (x) => !platforms.includes(x.platform),
+      );
       p.publications = [
         ...others,
-        ...platforms.map((platform) => ({ platform, status: "queued" as const, url: null, error: null, publishedAt: null, stats: null })),
+        ...platforms.map((platform) => ({
+          platform,
+          status: "queued" as const,
+          url: null,
+          error: null,
+          publishedAt: null,
+          stats: null,
+        })),
       ];
       void runPublish(id, platforms);
       await wait(150);
@@ -303,19 +566,51 @@ export function createMockApi(): Api {
       await wait(200);
       return [...people.values()].map(clone);
     },
-    async addUser(raw) {
-      await wait(250);
+    async addUser(raw, rawName) {
+      await wait(450);
       const email = raw.trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw new ApiError("That is not a valid email address.", 400);
-      if (people.has(email)) throw new ApiError("That person is already on the list.", 400);
-      const u: AppUser = { email, role: "user", status: "invited", since: now() };
+      const name = rawName.trim().replace(/\s+/g, " ");
+      if (!name) throw new ApiError("Type their name.", 400);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email))
+        throw new ApiError("That is not a valid email address.", 400);
+      if (people.has(email))
+        throw new ApiError("That person is already on the list.", 400);
+      const u: AppUser = {
+        email,
+        name,
+        role: "user",
+        status: "invited",
+        since: now(),
+        emailed: true,
+      };
       people.set(email, u);
+      return clone(u);
+    },
+    async renameUser(email, rawName) {
+      await wait(250);
+      const u = people.get(email.toLowerCase());
+      if (!u) throw new ApiError("That person is not on the list.", 404);
+      const name = rawName.trim().replace(/\s+/g, " ");
+      if (!name) throw new ApiError("Type their name.", 400);
+      u.name = name;
+      return clone(u);
+    },
+    async resendInvite(email) {
+      await wait(450);
+      const u = person(email);
+      if (u.status === "active" || u.status === "disabled")
+        throw new ApiError(
+          "They already have their account, so there is no invite to send.",
+          400,
+        );
+      Object.assign(u, { status: "invited", since: now(), emailed: true });
       return clone(u);
     },
     async setUserEnabled(email, enabled) {
       await wait(250);
       const u = person(email);
-      if (u.status === "invited") throw new ApiError("That person has not signed up yet.", 404);
+      if (u.status === "invited" || u.status === "expired")
+        throw new ApiError("That person has not signed up yet.", 404);
       u.status = enabled ? "active" : "disabled";
       return clone(u);
     },
@@ -329,7 +624,8 @@ export function createMockApi(): Api {
       return {
         text: "Your best videos open with the finished result in the first second, keep shots near 1.5 seconds, and put the product name on screen in big letters. Videos with a punch-in on the main point kept people watching 20% longer.",
         updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-        profileText: "Your best 3 edits use about 16 shots of 1.4 s, 22 s in total; zoom on 38% of shots; a sound on 25%; joins: 80% cuts, 15% whips, 5% zoom throughs; 1 timelapse.",
+        profileText:
+          "Your best 3 edits use about 16 shots of 1.4 s, 22 s in total; zoom on 38% of shots; a sound on 25%; joins: 80% cuts, 15% whips, 5% zoom throughs; 1 timelapse.",
         basedOn: ["Kitchen reveal", "Morning routine", "Desk setup"],
       };
     },
@@ -338,22 +634,39 @@ export function createMockApi(): Api {
       return clone(models);
     },
     async selectModel(id) {
-      if (actingAs()) throw new ApiError("Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.", 403);
+      if (actingAs())
+        throw new ApiError(
+          "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+          403,
+        );
       await wait(200);
-      if (!models.models.some((m) => m.id === id)) throw new ApiError("Choose one of the listed models.", 400);
+      if (!models.models.some((m) => m.id === id))
+        throw new ApiError("Choose one of the listed models.", 400);
       models.selected = id;
       return clone(models);
     },
     async listProjects() {
       await wait(250);
-      return [...bag().values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clone);
+      return [...bag().values()]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map(clone);
     },
     async createProject(title) {
       await wait(200);
       const p: Project = {
-        id: uid(), title, status: "draft", stage: null, error: null,
-        createdAt: now(), updatedAt: now(), clips: [], edl: null, render: null, voiceover: null,
-        suggestedCaption: null, publications: [],
+        id: uid(),
+        title,
+        status: "draft",
+        stage: null,
+        error: null,
+        createdAt: now(),
+        updatedAt: now(),
+        clips: [],
+        edl: null,
+        render: null,
+        voiceover: null,
+        suggestedCaption: null,
+        publications: [],
       };
       bag().set(p.id, p);
       return clone(p);
@@ -373,7 +686,12 @@ export function createMockApi(): Api {
     async addClip(id, file) {
       const p = get(id);
       const clip: Clip = {
-        id: uid(), filename: file.name, order: p.clips.length, status: "pending", duration: null, url: null,
+        id: uid(),
+        filename: file.name,
+        order: p.clips.length,
+        status: "pending",
+        duration: null,
+        url: null,
       };
       p.clips.push(clip);
       return { clip: clone(clip), uploadUrl: `mock://${id}/${clip.id}` };
@@ -410,12 +728,15 @@ export function createMockApi(): Api {
     },
     async generate(id) {
       const p = get(id);
-      if (!p.clips.some((c) => c.status === "uploaded")) throw new ApiError("Add at least one clip first.", 400);
+      if (!p.clips.some((c) => c.status === "uploaded"))
+        throw new ApiError("Add at least one clip first.", 400);
       void process(id, ["transcribing", "planning", "rendering"], (q) => {
         q.edl = buildEdl(q);
-        q.planModel = models.models.find((m) => m.id === models.selected)?.name ?? null;
+        q.planModel =
+          models.models.find((m) => m.id === models.selected)?.name ?? null;
         q.userEdited = false;
-        q.suggestedCaption = "The 5 things I would never live without in my apartment. Number 3 changed everything.\n\n#apartment #homesetup #minimalism";
+        q.suggestedCaption =
+          "The 5 things I would never live without in my apartment. Number 3 changed everything.\n\n#apartment #homesetup #minimalism";
       });
       await wait(50);
       return clone(get(id));
@@ -436,7 +757,11 @@ export function createMockApi(): Api {
     },
     async completeVoiceover(id) {
       const url = blobs.get(`mock://${id}/voiceover`) ?? "";
-      void process(id, ["voiceover", "rendering"], (q) => (q.voiceover = { url }));
+      void process(
+        id,
+        ["voiceover", "rendering"],
+        (q) => (q.voiceover = { url }),
+      );
       await wait(50);
       return clone(get(id));
     },

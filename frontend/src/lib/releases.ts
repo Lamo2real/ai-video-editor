@@ -27,6 +27,35 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-17b",
+    date: "2026-12-17",
+    title: "Invite people with one email",
+    changes: [
+      {
+        kind: "added",
+        text: "Type a name and an email on Users and press Send invite. They get a friendly email with one button that signs them in. They choose a password and they're ready.",
+        to: { name: "users" },
+        spot: ".user-add",
+        ownerOnly: true,
+      },
+      {
+        kind: "added",
+        text: "Rename anyone from the ... menu next to them. Invites that ran out show in orange with a Send again button.",
+        to: { name: "users" },
+        spot: "#people",
+        ownerOnly: true,
+      },
+      {
+        kind: "changed",
+        text: "The forgot password email now has a button that takes you straight to choosing a new password. Passwords need at least 10 characters.",
+      },
+      {
+        kind: "removed",
+        text: "Creating an account without an invite. Cutline is invite only, and your invite comes by email.",
+      },
+    ],
+  },
+  {
     id: "2026-12-17a",
     date: "2026-12-17",
     title: "Drag clips in from anywhere",

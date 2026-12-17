@@ -61,7 +61,8 @@ data "aws_iam_policy_document" "api" {
   }
   statement {
     actions = ["cognito-idp:ListUsers", "cognito-idp:AdminEnableUser", "cognito-idp:AdminDisableUser",
-    "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut"]
+      "cognito-idp:AdminDeleteUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminCreateUser",
+    "cognito-idp:AdminUpdateUserAttributes"]
     resources = [aws_cognito_user_pool.main.arn]
   }
   statement {
@@ -204,6 +205,10 @@ resource "aws_iam_role_policy" "presignup" {
       Effect   = "Allow"
       Action   = ["dynamodb:GetItem"]
       Resource = aws_dynamodb_table.main.arn
+      }, {
+      Effect   = "Allow"
+      Action   = ["ssm:GetParameter"]
+      Resource = "arn:aws:ssm:${var.region}:${local.account_id}:parameter/cutline/app-origin"
     }]
   })
 }

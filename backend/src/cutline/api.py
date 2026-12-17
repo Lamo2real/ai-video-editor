@@ -327,15 +327,29 @@ def list_users(_uid, e):
 
 def add_user(_uid, e):
     _owner_only(e)
-    return _user_call(users.invite, _body(e).get("email"))
+    body = _body(e)
+    return _user_call(users.invite, body.get("email"), body.get("name"))
 
 
 def update_user(_uid, e, email):
+    """Rename a person and/or turn their account on or off."""
     _owner_only(e)
-    enabled = _body(e).get("enabled")
-    if not isinstance(enabled, bool):
-        raise HttpError(400, "Say whether the account should be on or off.")
-    return _user_call(users.set_enabled, urllib.parse.unquote(email), enabled)
+    body, email = _body(e), urllib.parse.unquote(email)
+    if "name" not in body and "enabled" not in body:
+        raise HttpError(400, "Nothing to change.")
+    row = None
+    if "name" in body:
+        row = _user_call(users.rename, email, body["name"])
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            raise HttpError(400, "Say whether the account should be on or off.")
+        row = _user_call(users.set_enabled, email, body["enabled"])
+    return row
+
+
+def resend_invite(_uid, e, email):
+    _owner_only(e)
+    return _user_call(users.resend, urllib.parse.unquote(email))
 
 
 def delete_user(_uid, e, email):
@@ -419,6 +433,7 @@ ROUTES = [
     ("GET", r"/users", list_users),
     ("POST", r"/users", add_user),
     ("PATCH", r"/users/([^/]+)", update_user),
+    ("POST", r"/users/([^/]+)/invite", resend_invite),
     ("DELETE", r"/users/([^/]+)", delete_user),
 ]
 
