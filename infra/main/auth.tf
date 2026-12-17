@@ -37,9 +37,11 @@ resource "aws_cognito_user_pool_client" "web" {
   generate_secret               = false
   explicit_auth_flows           = ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"]
   prevent_user_existence_errors = "ENABLED"
-  id_token_validity             = 60
-  access_token_validity         = 60
-  refresh_token_validity        = 90
+  # Minutes to choose a password after opening the invite link (Cognito's default is 3).
+  auth_session_validity  = 15
+  id_token_validity      = 60
+  access_token_validity  = 60
+  refresh_token_validity = 90
   token_validity_units {
     id_token      = "minutes"
     access_token  = "minutes"

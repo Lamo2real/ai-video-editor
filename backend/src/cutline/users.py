@@ -86,6 +86,7 @@ def _cognito_users() -> dict[str, dict]:
                 out[email] = {"username": u["Username"], "sub": attrs.get("sub"), "enabled": u.get("Enabled", True),
                               "confirmed": u.get("UserStatus") == "CONFIRMED",
                               "waiting": u.get("UserStatus") == "FORCE_CHANGE_PASSWORD",
+                              "unconfirmed": u.get("UserStatus") == "UNCONFIRMED",
                               "name": attrs.get("name"), "modified": modified,
                               "createdAt": u["UserCreateDate"].isoformat().replace("+00:00", "Z")}
         if not res.get("PaginationToken"):
@@ -191,6 +192,11 @@ def invite(email: str, name=None) -> dict:
         _send_invite(email, name, resend=False)
     except Exception:
         c.table().delete_item(Key=_invite_key(email))
+        # The account can exist even when the email failed: remove it so the next try starts clean.
+        try:
+            _cognito().admin_delete_user(UserPoolId=_pool(), Username=email)
+        except Exception:  # noqa: BLE001
+            pass
         raise
     return get_user(email)
 
@@ -203,7 +209,12 @@ def resend(email: str) -> dict:
         raise LookupError("That person is not on the list.")
     if row["status"] in ("active", "disabled"):
         raise ValueError("They already have their account, so there is no invite to send.")
-    _send_invite(email, row.get("name"), resend=row["emailed"])
+    account = _cognito_users().get(email)
+    if account and account["unconfirmed"]:
+        # An unfinished sign-up from before invites: Cognito can't resend to it, so start that account over.
+        _cognito().admin_delete_user(UserPoolId=_pool(), Username=account["username"])
+        account = None
+    _send_invite(email, row.get("name"), resend=bool(account))
     return get_user(email)
 
 

@@ -69,6 +69,7 @@ class FakeCognito:
         self.calls.append(("signout", Username))
 
     def admin_delete_user(self, Username, **_):
+        self.calls.append(("delete", Username))
         del self.users[Username]
 
 
@@ -92,9 +93,10 @@ def env(monkeypatch):
     return table, cog
 
 
-def call(method, path, email, body=None, act_as=None):
+def call(method, path, email, body=None, act_as=None, verified="true"):
     event = {"requestContext": {"http": {"method": method},
-                                "authorizer": {"jwt": {"claims": {"sub": "s-" + email, "email": email}}}},
+                                "authorizer": {"jwt": {"claims": {"sub": "s-" + email, "email": email,
+                                                                  "email_verified": verified}}}},
              "rawPath": "/api" + path, "body": json.dumps(body) if body is not None else None,
              "headers": {"x-cutline-as": act_as} if act_as else {}}
     res = api.handler(event, None)
@@ -210,3 +212,20 @@ def test_acting_as_is_owner_only_and_limited(env, monkeypatch):
     assert status == 403 and "own account" in body["error"]
     assert call("GET", "/connections", OWNER, act_as="jamie@example.com")[0] == 403
     assert call("GET", "/projects", OWNER, act_as="nobody@example.com")[0] == 404
+
+
+def test_owner_needs_a_verified_email(env):
+    # Someone who changed their email to another casing of the owner's has not verified it.
+    assert call("GET", "/me", OWNER.upper(), verified="false")[1]["role"] == "user"
+    assert call("GET", "/users", OWNER.upper(), verified="false")[0] == 403
+    assert call("GET", "/projects", OWNER, act_as="x@example.com", verified="false")[0] == 403
+    assert call("GET", "/me", OWNER)[1]["role"] == "owner"
+
+
+def test_unfinished_old_sign_up_gets_a_fresh_invite(env):
+    table, cog = env
+    cog.add("half@example.com", "sub-half", status="UNCONFIRMED")
+    table.put_item(Item={"pk": "INVITE", "sk": "EMAIL#half@example.com", "email": "half@example.com", "name": "Half"})
+    status, row = call("POST", "/users/half%40example.com/invite", OWNER)
+    assert status == 200 and row["status"] == "invited"
+    assert ("delete", "sub-half") in cog.calls and cog.calls[-1][:3] == ("create", "half@example.com", None)
