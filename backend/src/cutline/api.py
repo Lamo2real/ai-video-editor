@@ -289,8 +289,15 @@ def _email(e) -> str:
     return str(e["requestContext"]["authorizer"]["jwt"]["claims"].get("email") or "").lower()
 
 
+def _caller_is_owner(e) -> bool:
+    """Owner only with a verified email: someone who changes their own email to a different casing of the
+    owner's gets an unverified address, and proving it would need a code sent to the owner's inbox."""
+    claims = e["requestContext"]["authorizer"]["jwt"]["claims"]
+    return str(claims.get("email_verified", "")).lower() == "true" and users.is_owner(_email(e))
+
+
 def _owner_only(e) -> None:
-    if not users.is_owner(_email(e)):
+    if not _caller_is_owner(e):
         raise HttpError(403, "Only the owner can manage users.")
 
 
@@ -317,7 +324,7 @@ def select_model(uid, e):
 
 def me(_uid, e):
     email = _email(e)
-    return {"email": email, "role": "owner" if users.is_owner(email) else "user"}
+    return {"email": email, "role": "owner" if _caller_is_owner(e) else "user"}
 
 
 def list_users(_uid, e):
@@ -327,15 +334,29 @@ def list_users(_uid, e):
 
 def add_user(_uid, e):
     _owner_only(e)
-    return _user_call(users.invite, _body(e).get("email"))
+    body = _body(e)
+    return _user_call(users.invite, body.get("email"), body.get("name"))
 
 
 def update_user(_uid, e, email):
+    """Rename a person and/or turn their account on or off."""
     _owner_only(e)
-    enabled = _body(e).get("enabled")
-    if not isinstance(enabled, bool):
-        raise HttpError(400, "Say whether the account should be on or off.")
-    return _user_call(users.set_enabled, urllib.parse.unquote(email), enabled)
+    body, email = _body(e), urllib.parse.unquote(email)
+    if "name" not in body and "enabled" not in body:
+        raise HttpError(400, "Nothing to change.")
+    row = None
+    if "name" in body:
+        row = _user_call(users.rename, email, body["name"])
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            raise HttpError(400, "Say whether the account should be on or off.")
+        row = _user_call(users.set_enabled, email, body["enabled"])
+    return row
+
+
+def resend_invite(_uid, e, email):
+    _owner_only(e)
+    return _user_call(users.resend, urllib.parse.unquote(email))
 
 
 def delete_user(_uid, e, email):
@@ -377,7 +398,7 @@ def _acting_uid(event, method: str, path: str, fn) -> str | None:
     if not target:
         return None
     caller = _email(event)
-    if not users.is_owner(caller):
+    if not _caller_is_owner(event):
         raise HttpError(403, "Only the owner can open other people's videos.")
     if target == caller:
         return None
@@ -419,6 +440,7 @@ ROUTES = [
     ("GET", r"/users", list_users),
     ("POST", r"/users", add_user),
     ("PATCH", r"/users/([^/]+)", update_user),
+    ("POST", r"/users/([^/]+)/invite", resend_invite),
     ("DELETE", r"/users/([^/]+)", delete_user),
 ]
 

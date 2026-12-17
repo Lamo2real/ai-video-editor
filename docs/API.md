@@ -213,10 +213,25 @@ Each person's projects, connections and stats are keyed by their own Cognito `su
 |---|---|---|---|
 | GET | `/me` | anyone | `{ email, role: "owner" \| "user" }` |
 | GET | `/users` | owner | `{ users: AppUser[] }`, owner first |
-| POST | `/users` | owner | `{ email }` adds an invite; that email may now sign up |
-| PATCH | `/users/{email}` | owner | `{ enabled: boolean }` turns an account off (signs it out everywhere) or on |
+| POST | `/users` | owner | `{ email, name }` creates the account and emails the invite |
+| PATCH | `/users/{email}` | owner | `{ name?: string, enabled?: boolean }` renames, and/or turns an account off (signs it out everywhere) or on. The owner can rename themself |
+| POST | `/users/{email}/invite` | owner | emails the invite again with a fresh link (also the first email for invites made before emails existed) |
 | DELETE | `/users/{email}` | owner | removes the invite, the Cognito account, and all of that person's data |
 
-`AppUser = { email, role, status: "active" | "invited" | "disabled", since: string | null }`. Others get 403.
-The owner cannot be turned off or removed. Sign-up is refused for any email that is not the owner, invited,
-or in the legacy `ALLOWED_EMAILS` secret.
+`AppUser = { email, name: string | null, role, status: "active" | "invited" | "expired" | "disabled", since: string | null, emailed: boolean }`.
+`expired` means the invite link ran out (7 days). Others get 403. The owner cannot be turned off or removed.
+
+## Invites and sign-in emails
+
+Nobody signs up on their own (`allow_admin_create_user_only`). The owner's invite calls Cognito `AdminCreateUser`
+with a one-time password made of letters and digits. Cognito's custom message trigger (`cutline.emails.handler`)
+replaces Cognito's plain emails with branded ones that have one button:
+
+- Invite: `{origin}/#/welcome?email=..&name=..&code=..`. The app signs in with the one-time password
+  (`NEW_PASSWORD_REQUIRED`), the person chooses their own password, and they are in.
+- Forgot password: `{origin}/#/reset?email=..&code=..` opens "Choose a new password" with the code filled in.
+- Any other code: a plain, large code.
+
+The site address comes from SSM `/cutline/app-origin`, because the user pool cannot depend on CloudFront in Terraform.
+Emails go through Cognito's own sender, about 50 a day. More needs Amazon SES with a verified domain.
+The pre sign-up trigger still refuses any email that is not the owner, invited, or in the legacy `ALLOWED_EMAILS` secret.

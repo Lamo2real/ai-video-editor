@@ -135,7 +135,16 @@ export type Models = { selected: string; default: string; fallback: string; mode
 
 export type Role = "owner" | "user";
 export type Me = { email: string; role: Role };
-export type AppUser = { email: string; role: Role; status: "active" | "invited" | "disabled"; since: string | null };
+export type AppUser = {
+  email: string;
+  name: string | null;
+  role: Role;
+  /** invited: the email went out and the link still works. expired: the link ran out (7 days). */
+  status: "active" | "invited" | "expired" | "disabled";
+  since: string | null;
+  /** False for people added before invite emails existed: their first email has not gone out yet. */
+  emailed: boolean;
+};
 
 export interface Api {
   listProjects(): Promise<Project[]>;
@@ -163,7 +172,10 @@ export interface Api {
   selectModel(id: string): Promise<Models>;
   getMe(): Promise<Me>;
   listUsers(): Promise<AppUser[]>;
-  addUser(email: string): Promise<AppUser>;
+  addUser(email: string, name: string): Promise<AppUser>;
+  renameUser(email: string, name: string): Promise<AppUser>;
+  /** Emails the invite again with a fresh link. */
+  resendInvite(email: string): Promise<AppUser>;
   setUserEnabled(email: string, enabled: boolean): Promise<AppUser>;
   removeUser(email: string): Promise<void>;
   /** Uploads a file to a presigned URL. Mock mode keeps it in memory. */

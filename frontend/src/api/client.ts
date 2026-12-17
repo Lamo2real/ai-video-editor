@@ -73,7 +73,9 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     selectModel: (id) => request("PUT", "/models/selected", { model: id }),
     getMe: () => request("GET", "/me"),
     listUsers: async () => (await request<{ users: AppUser[] }>("GET", "/users")).users,
-    addUser: (email) => request("POST", "/users", { email }),
+    addUser: (email, name) => request("POST", "/users", { email, name }),
+    renameUser: (email, name) => request("PATCH", `/users/${encodeURIComponent(email)}`, { name }),
+    resendInvite: (email) => request("POST", `/users/${encodeURIComponent(email)}/invite`),
     setUserEnabled: (email, enabled) => request("PATCH", `/users/${encodeURIComponent(email)}`, { enabled }),
     removeUser: async (email) => {
       await request("DELETE", `/users/${encodeURIComponent(email)}`);

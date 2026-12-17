@@ -1,5 +1,6 @@
 import { BrandMark } from "./components/BrandMark";
 import { useNoStrayFileDrops } from "./lib/fileDrag";
+import { clearAuthLink, parseAuthLink } from "./lib/authLink";
 import { useEffect, useState } from "react";
 import { useServices } from "./services";
 import { useRoute, go, href, type Route } from "./router";
@@ -85,11 +86,33 @@ function Nav({
 
 export function App() {
   const { api, auth } = useServices();
-  const [signedIn, setSignedIn] = useState(auth.isSignedIn());
+  const [signedIn, setSignedIn] = useState(() => {
+    // An email link for this same person needs nothing more; one for someone else signs this session out.
+    const link = parseAuthLink(location.hash);
+    if (link && auth.isSignedIn()) {
+      if (auth.email?.toLowerCase() === link.email) clearAuthLink();
+      else (setActingAs(null), auth.signOut());
+    }
+    return auth.isSignedIn();
+  });
   const [owner, setOwner] = useState(false);
   const route = useRoute();
   const acting = useActingAs();
   useNoStrayFileDrops();
+
+  // An email link opened in a tab where someone else is signed in: sign out so the link can do its job.
+  useEffect(() => {
+    const on = () => {
+      const link = parseAuthLink(location.hash);
+      if (!link || !auth.isSignedIn()) return;
+      if (auth.email?.toLowerCase() === link.email) return clearAuthLink();
+      setActingAs(null);
+      auth.signOut();
+      setSignedIn(false);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, [auth]);
 
   useEffect(() => {
     if (!signedIn) return setOwner(false);
