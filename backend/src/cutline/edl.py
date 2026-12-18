@@ -112,7 +112,7 @@ def _clean_caption(cap: dict) -> dict:
         words.append(cw)
     pos = cap.get("position")
     return {"start": _num(cap.get("start")), "end": _num(cap.get("end")),
-            "position": pos if pos in POSITIONS else "lower", "words": words}
+            "position": pos if pos in POSITIONS else "middle", "words": words}
 
 
 def timeline(segments: list[dict]) -> list[tuple[dict, float]]:
@@ -201,5 +201,5 @@ def build_captions(segments: list[dict], words: list[dict], emphasis: set[str],
     if cur:
         caps.append(cur)
     captions = [{"start": g[0][0]["start"], "end": g[-1][0]["end"],
-                 "position": positions.get(g[0][1], "lower"), "words": [w for w, _ in g]} for g in caps]
+                 "position": positions.get(g[0][1], "middle"), "words": [w for w, _ in g]} for g in caps]
     return retime_captions(segments, captions)

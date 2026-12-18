@@ -288,7 +288,10 @@ before posting: weigh those choices strongly, they show the creator's taste.
 Find what the best performers do differently from the rest. Write at most 8 short, concrete rules the AI
 editor should follow for this creator's next videos, with numbers where you can (for example shot length or
 how many zooms). Plain text, one rule per line, no preamble. If there is too little data, give the 3 safest
-rules."""
+rules.
+The screen layout is fixed and not yours to change: eyes on the upper third, captions in the middle band,
+objects above the head or under the captions, nothing under the app's buttons or description. Never write
+a rule that moves captions, faces or objects elsewhere."""
 
 
 def _learn_rows(uid: str) -> list[dict]:

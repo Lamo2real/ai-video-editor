@@ -11,7 +11,7 @@ import json
 import logging
 import re
 
-from . import ai
+from . import ai, layout
 from .common import new_id
 from .edl import MAX_SEGMENT, build_captions, empty, normalize
 
@@ -70,12 +70,13 @@ Zoom and sound
 Captions
 - Emphasis: the key words (nouns, numbers, product names, the one word that carries each phrase) that
   appear big on screen. Roughly one in four spoken words.
-- captionPosition: "lower" by default, "upper" if the lower third shows the important object,
-  "middle" for talking-head close-ups.
+
+""" + layout.RULES + """
 
 Return ONLY a JSON object, no prose:
 {"segments":[{"clipId":"...","in":0.0,"out":1.6,"speed":1,"transition":"cut",
-"zoom":{"from":1.0,"to":1.06,"x":0.5,"y":0.4},"sfx":null,"captionPosition":"lower","why":"few words"}],
+"zoom":{"from":1.0,"to":1.06,"x":0.5,"y":0.4},"sfx":null,"captionPosition":"middle","eyes":0.3,
+"why":"few words"}],
 "emphasis":["word"],"hook":"one sentence",
 "caption":"post caption: one curiosity-driven line in the creator's language, then 3 to 5 relevant hashtags"}
 Times are seconds in the source clip."""
@@ -106,7 +107,8 @@ def ask_model(clips: list[dict], words_by_clip: dict[str, list[dict]],
     task = "Plan the edit now."
     if insights:
         task += ("\n\nWhat worked on this creator's best-performing recent videos. Follow it closely: match the "
-                 "pacing and the mix of joins, zooms and sounds of their best edits, adapted to this footage.\n"
+                 "pacing and the mix of joins, zooms and sounds of their best edits, adapted to this footage. "
+                 "The screen layout rules always win over these.\n"
                  + insights)
     parts.append(("text", task))
 
@@ -183,6 +185,11 @@ def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
         log.exception("AI planning failed, using fallback planner")
         raw, source, used = _with_ids(fallback_plan(clips, words_by_clip)), "fallback", None
         edl = normalize({**empty(), "segments": raw["segments"]}, durations)
+    # Screen layout is always enforced: put the eyes on the upper-third line where the model saw a face.
+    eyes = {s["id"]: s.get("eyes") for s in raw.get("segments", []) if isinstance(s.get("eyes"), (int, float))}
+    for seg in edl["segments"]:
+        if seg["id"] in eyes and (seg.get("speed") or 1) == 1:
+            seg["zoom"] = layout.frame_for_eyes(seg["zoom"], float(eyes[seg["id"]]))
     emphasis = {re.sub(r"[^\w'-]", "", str(w)).lower() for w in raw.get("emphasis", [])}
     positions = {s["id"]: s["captionPosition"] for s in raw.get("segments", [])
                  if s.get("captionPosition") in ("upper", "middle", "lower")}
