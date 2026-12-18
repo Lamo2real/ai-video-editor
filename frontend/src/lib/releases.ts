@@ -27,6 +27,21 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-18a",
+    date: "2026-12-18",
+    title: "Edits that fit the phone screen",
+    changes: [
+      {
+        kind: "changed",
+        text: "Captions now sit in the middle of the screen, across the chest, never down where TikTok, Reels and Shorts put their buttons and description.",
+      },
+      {
+        kind: "changed",
+        text: "The AI frames every talking shot with the eyes on the upper third, and keeps faces and products out of the areas the apps cover.",
+      },
+    ],
+  },
+  {
     id: "2026-12-17b",
     date: "2026-12-17",
     title: "Invite people with one email",
