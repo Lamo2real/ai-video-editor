@@ -25,7 +25,10 @@ All paths are under `/api` (same CloudFront origin as the app, so no CORS). Erro
 | GET | `/projects` | | `{ projects: Project[] }` newest first |
 | POST | `/projects` | `{ title }` | `Project` |
 | GET | `/projects/{id}` | | `Project` (with signed media URLs) |
-| PATCH | `/projects/{id}` | `{ title }` | `Project` |
+| PATCH | `/projects/{id}` | `{ title?, brief? }` (brief: up to 1500 characters) | `Project` |
+| POST | `/projects/{id}/reference` | `{ filename, contentType, size }` | `{ uploadUrl }` (an example video to copy the look of, up to 1 GB) |
+| POST | `/projects/{id}/reference/complete` | `{ duration? }` | `Project` (replaces any earlier example) |
+| DELETE | `/projects/{id}/reference` | | `Project` |
 | DELETE | `/projects/{id}` | | `{ ok: true }` |
 | POST | `/projects/{id}/clips` | `{ filename, contentType, size }` | `{ clip: Clip, uploadUrl }` (PUT the file to `uploadUrl` with the same `Content-Type`) |
 | POST | `/projects/{id}/clips/{clipId}/complete` | | `Project` |
@@ -53,6 +56,8 @@ type Project = {
   edl: Edl | null;
   render: { url: string; downloadUrl: string; posterUrl: string; duration: number; renderedAt: string } | null;
   voiceover: { url: string } | null;
+  brief: string;                                  // what the video is and what the AI should look for
+  reference: { filename: string; url: string; duration: number | null; averageShot: number | null } | null;
 };
 
 type Clip = {

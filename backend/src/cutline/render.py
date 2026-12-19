@@ -55,6 +55,13 @@ def _transition_filters(frames: int, dur: float, head: str, tail: str) -> str:
     return "".join("," + f for f in out)
 
 
+def _crop_x(seg: dict) -> float:
+    try:
+        return min(1.0, max(0.0, float(seg.get("cropX", 0.5))))
+    except (TypeError, ValueError):
+        return 0.5
+
+
 def render_segment(seg: dict, src: str, has_audio: bool, out: str, tail: str = "cut") -> None:
     """tail: how the NEXT shot connects to this one (its "transition"), so the effect spans the cut."""
     speed = speed_of(seg)
@@ -67,7 +74,8 @@ def render_segment(seg: dict, src: str, has_audio: bool, out: str, tail: str = "
     fast = f"setpts=(PTS-STARTPTS)/{speed}," if speed > 1 else ""
     has_audio = has_audio and speed == 1.0
     vf = (f"{fast}fps={FPS},scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,"
-          f"crop={W * 2}:{H * 2},setsar=1,"
+          # cropX slides the 9:16 window across a wider source (0.5 = centre), to follow the action.
+          f"crop={W * 2}:{H * 2}:x='(iw-ow)*{_crop_x(seg)}':y='(ih-oh)/2',setsar=1,"
           f"zoompan=z='{_zoom_expr(z['from'], z['to'], frames, head, tail)}':d=1:s={W}x{H}:fps={FPS}:"
           f"x='(iw-iw/zoom)*{z['x']}':y='(ih-ih/zoom)*{z['y']}'"
           f"{_transition_filters(frames, dur, head, tail)},format=yuv420p")

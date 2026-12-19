@@ -5,6 +5,7 @@ import { useServices, errorMessage } from "../../services";
 import { Button, IconButton, Notice } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { moveItem } from "../../lib/edl";
+import { AiBrief } from "./AiBrief";
 import {
   fileSourceName,
   isVideoFile,
@@ -277,6 +278,13 @@ export function AddClips({ project, setProject, goTo }: StepProps) {
           ))}
         </ol>
       )}
+
+      <AiBrief
+        project={project}
+        setProject={setProject}
+        locked={locked}
+        videoDuration={videoDuration}
+      />
 
       <div className="step-actions">
         <Button

@@ -126,6 +126,7 @@ export function createMockApi(): Api {
     return u;
   };
   const blobs = new Map<string, string>(); // upload key -> object URL
+  const pendingRef = new Map<string, string>(); // project id -> example video file name
   const clone = <T>(v: T): T => structuredClone(v);
 
   function get(id: string) {
@@ -682,6 +683,37 @@ export function createMockApi(): Api {
     },
     async deleteProject(id) {
       bag().delete(id);
+    },
+    async setBrief(id, brief) {
+      await wait(300);
+      if (brief.length > 1500)
+        throw new ApiError("Keep the description under 1500 characters.", 400);
+      const p = get(id);
+      p.brief = brief.trim();
+      return touch(p);
+    },
+    async startReference(id, file) {
+      await wait(150);
+      if (!/^video\//.test(file.type || "video/mp4"))
+        throw new ApiError("The example has to be a video, like MOV or MP4.", 400);
+      pendingRef.set(id, file.name);
+      return { uploadUrl: `mock://${id}/reference` };
+    },
+    async completeReference(id, duration) {
+      const p = get(id);
+      p.reference = {
+        filename: pendingRef.get(id) ?? "Example video",
+        url: blobs.get(`mock://${id}/reference`) ?? "",
+        duration: duration ?? null,
+        averageShot: null,
+      };
+      return touch(p);
+    },
+    async deleteReference(id) {
+      await wait(150);
+      const p = get(id);
+      p.reference = null;
+      return touch(p);
     },
     async addClip(id, file) {
       const p = get(id);

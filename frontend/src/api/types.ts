@@ -26,6 +26,8 @@ export type Segment = {
   speed?: number;
   /** How this shot joins the one before it. */
   transition?: Transition;
+  /** Where the 9:16 window sits across wider footage: 0 left edge, 0.5 centre, 1 right edge. */
+  cropX?: number;
 };
 
 export type CaptionWord = { text: string; start: number; end: number; emphasis: boolean };
@@ -65,6 +67,18 @@ export type Project = {
   planModel?: string | null;
   /** True once the person changed the AI's edit by hand. */
   userEdited?: boolean;
+  /** What the video is and what the AI should look for. Empty when not given. */
+  brief?: string;
+  /** A video whose look the edit copies. */
+  reference?: Reference | null;
+};
+
+export type Reference = {
+  filename: string;
+  url: string;
+  duration: number | null;
+  /** Measured once the video is made: average shot length in seconds. */
+  averageShot?: number | null;
 };
 
 // ---- Phase 2: publishing, stats, monetization -----------------------------------------------------
@@ -162,6 +176,10 @@ export interface Api {
   startVoiceover(id: string, contentType: string): Promise<{ uploadUrl: string }>;
   completeVoiceover(id: string): Promise<Project>;
   deleteVoiceover(id: string): Promise<Project>;
+  setBrief(id: string, brief: string): Promise<Project>;
+  startReference(id: string, file: File): Promise<{ uploadUrl: string }>;
+  completeReference(id: string, duration?: number): Promise<Project>;
+  deleteReference(id: string): Promise<Project>;
   listConnections(): Promise<Connection[]>;
   startConnection(platform: Platform): Promise<{ authorizeUrl: string }>;
   disconnect(platform: Platform): Promise<Connection[]>;

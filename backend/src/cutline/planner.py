@@ -11,7 +11,7 @@ import json
 import logging
 import re
 
-from . import ai, layout
+from . import ai, framing, layout
 from .common import new_id
 from .edl import MAX_SEGMENT, build_captions, empty, normalize
 
@@ -21,6 +21,30 @@ STYLE_GUIDE = """You are the editor of a short-form vertical video (YouTube Shor
 The creator filmed the scenes in chronological order. Cut them into the most gripping short you can
 while keeping the story and its meaning intact. The finish should feel modern and elegant: confident
 rhythm, restraint, every effect motivated by what is on screen.
+
+The creator's brief and example video (when given, they come first in the material)
+- The brief says what the video is and what to look for. Follow it closely: it outranks every style
+  suggestion below. Only the 2.0 second shot limit and the screen layout rules can't be overridden.
+- An example video is the look to copy. Match its measured pacing (shot lengths, cuts per second, kept
+  within 0.6 to 2.0 s), and from its timeline image its framing (how close, how centred), how much it
+  zooms, how shots join, its energy and its caption look, adapted to this footage.
+
+Subject and action
+- First work out what the footage is (a talk to camera, a sport, cooking, a product, a trip) and what
+  its best moments are, using the brief, the transcript and the frames. Each clip comes with a timeline
+  image: tiles left to right, top to bottom, at the times given. Use it to find where the action is.
+- Build the edit from the peak moments. Start a shot just before the action begins and cut right after
+  it lands. Leave out the waiting in between.
+- Sports (for example football): the highlights are a player dribbling past defenders, a skill move, a
+  pass that splits the defence, a shot, a goal, a save and the celebration. Show the build-up, the shot
+  and the ball going in. For a goal you may use two shots of the same action (the strike, then the net).
+- Follow the main subject (the player on the ball, the person speaking, the hands making something):
+  report "subject" as its position in the source frame during the shot. It is centred for you.
+- Report "keep" for anything that must never leave the frame during the shot, such as the ball or the
+  product: its position, with "w" and "h" covering the area it moves through during the shot. The frame
+  is placed so it stays in view, even if the subject can't be exactly centred then.
+- Positions are fractions of the whole source frame (x from the left, y from the top). For a tile of
+  a timeline image, use the same fractions of that tile.
 
 Shot length (time ON SCREEN)
 - Every shot is on screen between 0.6 and 2.0 seconds, never longer. Average about 1.6 s.
@@ -76,7 +100,8 @@ Captions
 Return ONLY a JSON object, no prose:
 {"segments":[{"clipId":"...","in":0.0,"out":1.6,"speed":1,"transition":"cut",
 "zoom":{"from":1.0,"to":1.06,"x":0.5,"y":0.4},"sfx":null,"captionPosition":"middle","eyes":0.3,
-"why":"few words"}],
+"subject":{"x":0.62,"y":0.55},"keep":{"x":0.66,"y":0.7,"w":0.1,"h":0.06},"why":"few words"}],
+"subject" and "keep" are null when there is nothing to follow.
 "emphasis":["word"],"hook":"one sentence",
 "caption":"post caption: one curiosity-driven line in the creator's language, then 3 to 5 relevant hashtags"}
 Times are seconds in the source clip."""
@@ -92,15 +117,48 @@ def _words_text(words: list[dict]) -> str:
     return " ".join(f"{w['text']}[{w['start']:.2f}-{w['end']:.2f}]" for w in words)
 
 
+def _reference_text(ref: dict) -> str:
+    lines = [f"EXAMPLE VIDEO to copy the look of: {ref.get('duration') or 0:.1f}s long"]
+    if ref.get("width") and ref.get("height"):
+        lines[0] += f", {ref['width']}x{ref['height']}"
+    if ref.get("shots"):
+        studied = ref.get("studied") or ref.get("duration") or 0
+        lines.append(f"Measured over its first {studied:.0f}s: {ref['shots']} shots, average "
+                     f"{ref.get('averageShot')}s, shortest {ref.get('shortestShot')}s, longest "
+                     f"{ref.get('longestShot')}s ({ref['shots'] / max(studied, 1):.2f} cuts per second).")
+        if ref.get("cuts"):
+            lines.append("Cut times (s): " + ", ".join(f"{t:g}" for t in ref["cuts"][:40]))
+    lines.append("It has sound." if ref.get("hasAudio") else "It has no sound.")
+    return "\n".join(lines)
+
+
+def _sheet_text(label: str, tiles: int, every: float) -> str:
+    return (f"timeline of {label}: {tiles} tiles, left to right then top to bottom, tile k at about "
+            f"k x {every:.2f}s (first tile at 0s):")
+
+
 def ask_model(clips: list[dict], words_by_clip: dict[str, list[dict]],
               frames: dict[str, list[tuple[float, bytes]]], insights: str = "",
-              model: str | None = None) -> tuple[dict, str]:
+              model: str | None = None, brief: str = "", reference: dict | None = None,
+              sheets: dict[str, bytes] | None = None) -> tuple[dict, str]:
     """Returns (the model's plan, the model that made it)."""
+    sheets = sheets or {}
     parts: list[tuple] = []
+    if brief:
+        parts.append(("text", "THE CREATOR'S BRIEF (what this video is and what to look for):\n" + brief))
+    if reference:
+        parts.append(("text", _reference_text(reference)))
+        if sheets.get("reference") and reference.get("tiles"):
+            parts.append(("text", _sheet_text("the example video", reference["tiles"], reference["every"])))
+            parts.append(("jpeg", sheets["reference"]))
     for i, cl in enumerate(clips, 1):
+        size = f" {cl['width']}x{cl['height']}" if cl.get("width") and cl.get("height") else ""
         parts.append(("text", (
-            f"CLIP {i} of {len(clips)}: clipId={cl['id']} duration={cl['duration']:.2f}s\n"
+            f"CLIP {i} of {len(clips)}: clipId={cl['id']} duration={cl['duration']:.2f}s{size}\n"
             f"Transcript (word[start-end]): {_words_text(words_by_clip.get(cl['id'], [])) or '(no speech)'}")))
+        if sheets.get(cl["id"]) and cl.get("sheet"):
+            parts.append(("text", _sheet_text(cl["id"], cl["sheet"]["tiles"], cl["sheet"]["every"])))
+            parts.append(("jpeg", sheets[cl["id"]]))
         for t, jpg in frames.get(cl["id"], []):
             parts.append(("text", f"frame of {cl['id']} at {t:.1f}s:"))
             parts.append(("jpeg", jpg))
@@ -166,7 +224,8 @@ def fallback_plan(clips: list[dict], words_by_clip: dict[str, list[dict]]) -> di
 
 def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
          frames: dict[str, list[tuple[float, bytes]]], insights: str = "",
-         model: str | None = None) -> tuple[dict, str, str, str | None]:
+         model: str | None = None, brief: str = "", reference: dict | None = None,
+         sheets: dict[str, bytes] | None = None) -> tuple[dict, str, str, str | None]:
     """Returns (normalized EDL, source, suggested caption, model that planned it).
 
     source is "ai" or "fallback"; the model is None for the rule-based fallback."""
@@ -178,18 +237,23 @@ def plan(clips: list[dict], words_by_clip: dict[str, list[dict]],
         return raw
 
     try:
-        raw, used = ask_model(clips, words_by_clip, frames, insights, model)
+        raw, used = ask_model(clips, words_by_clip, frames, insights, model, brief, reference, sheets)
         raw, source = _with_ids(raw), "ai"
         edl = normalize({**empty(), "segments": raw.get("segments", [])}, durations)
     except Exception:  # noqa: BLE001 - never leave the user without a video
         log.exception("AI planning failed, using fallback planner")
         raw, source, used = _with_ids(fallback_plan(clips, words_by_clip)), "fallback", None
         edl = normalize({**empty(), "segments": raw["segments"]}, durations)
-    # Screen layout is always enforced: put the eyes on the upper-third line where the model saw a face.
-    eyes = {s["id"]: s.get("eyes") for s in raw.get("segments", []) if isinstance(s.get("eyes"), (int, float))}
+    # Framing is always enforced: the window follows the subject, keeps the key object in view and puts
+    # the eyes on the upper-third line where the model saw a face.
+    by_id = {s["id"]: s for s in raw.get("segments", [])}
+    clip_by_id = {cl["id"]: cl for cl in clips}
     for seg in edl["segments"]:
-        if seg["id"] in eyes and (seg.get("speed") or 1) == 1:
-            seg["zoom"] = layout.frame_for_eyes(seg["zoom"], float(eyes[seg["id"]]))
+        r = by_id.get(seg["id"]) or {}
+        cl = clip_by_id.get(seg["clipId"]) or {}
+        aspect = cl["width"] / cl["height"] if cl.get("width") and cl.get("height") else None
+        eyes = r.get("eyes") if isinstance(r.get("eyes"), (int, float)) and (seg.get("speed") or 1) == 1 else None
+        seg["cropX"], seg["zoom"] = framing.frame_shot(seg["zoom"], aspect, r.get("subject"), r.get("keep"), eyes)
     emphasis = {re.sub(r"[^\w'-]", "", str(w)).lower() for w in raw.get("emphasis", [])}
     positions = {s["id"]: s["captionPosition"] for s in raw.get("segments", [])
                  if s.get("captionPosition") in ("upper", "middle", "lower")}

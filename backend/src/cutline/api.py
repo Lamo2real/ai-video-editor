@@ -20,6 +20,8 @@ VIDEO_TYPES = re.compile(r"^video/[\w.+-]+$")
 AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg"}
 MAX_CLIP_BYTES = 4 * 1024 ** 3
 MAX_CLIPS = 40
+MAX_BRIEF = 1500
+MAX_REFERENCE_BYTES = 1024 ** 3
 
 
 class HttpError(Exception):
@@ -92,10 +94,21 @@ def get_project(uid, _e, pid):
 
 def patch_project(uid, e, pid):
     _project(uid, pid)
-    title = str(_body(e).get("title") or "").strip()
-    if not title:
-        raise HttpError(400, "Give the video a name.")
-    return store.public(store.update(uid, pid, title=title[:120]))
+    b = _body(e)
+    fields = {}
+    if "title" in b:
+        title = str(b.get("title") or "").strip()
+        if not title:
+            raise HttpError(400, "Give the video a name.")
+        fields["title"] = title[:120]
+    if "brief" in b:
+        brief = str(b.get("brief") or "").strip()
+        if len(brief) > MAX_BRIEF:
+            raise HttpError(400, f"Keep the description under {MAX_BRIEF} characters.")
+        fields["brief"] = brief
+    if not fields:
+        raise HttpError(400, "Nothing to change.")
+    return store.public(store.update(uid, pid, **fields))
 
 
 def delete_project(uid, _e, pid):
@@ -165,6 +178,53 @@ def delete_clip(uid, _e, pid, cid):
     for i, x in enumerate(rest):
         x["order"] = i
     return store.public(store.update(uid, pid, clips=rest))
+
+
+def reference_upload(uid, e, pid):
+    """A video the edit should look like. One per project; a new one replaces the old."""
+    p = _project(uid, pid)
+    _not_busy(p)
+    b = _body(e)
+    ctype = str(b.get("contentType") or "")
+    if not VIDEO_TYPES.match(ctype):
+        raise HttpError(400, "The example has to be a video, like MOV or MP4.")
+    if int(b.get("size") or 0) > MAX_REFERENCE_BYTES:
+        raise HttpError(400, "That example video is larger than 1 GB. A short clip is enough.")
+    filename = os.path.basename(str(b.get("filename") or "example"))[:120]
+    ext = os.path.splitext(filename)[1].lower()
+    ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".mp4"
+    key = f"{store.media_prefix(uid, pid)}/reference/{c.new_id()}{ext}"
+    store.update(uid, pid, pendingReference={"key": key, "filename": filename})
+    return {"uploadUrl": c.presign_put(key, ctype)}
+
+
+def reference_complete(uid, e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    pending = p.get("pendingReference")
+    if not pending:
+        raise HttpError(400, "Add the example video again.")
+    try:
+        c.s3().head_object(Bucket=c.MEDIA_BUCKET, Key=pending["key"])
+    except Exception:  # noqa: BLE001
+        raise HttpError(400, "The upload did not finish. Try adding the example again.")
+    old = p.get("reference")
+    ref = {**pending, "uploadedAt": c.now_iso()}
+    dur = _body(e).get("duration")
+    if isinstance(dur, (int, float)) and 0 < dur < 3600:
+        ref["duration"] = round(float(dur), 3)
+    p = store.update(uid, pid, reference=ref, pendingReference=None)
+    if old and old.get("key") != ref["key"]:
+        c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=old["key"])
+    return store.public(p)
+
+
+def reference_delete(uid, _e, pid):
+    p = _project(uid, pid)
+    _not_busy(p)
+    if p.get("reference"):
+        c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=p["reference"]["key"])
+    return store.public(store.update(uid, pid, reference=None))
 
 
 def generate(uid, _e, pid):
@@ -388,7 +448,8 @@ ACT_AS_HEADER = "x-cutline-as"
 ACT_AS_ALLOWED = {
     "list_projects", "create_project", "get_project", "patch_project", "delete_project", "add_clip", "order_clips",
     "complete_clip", "delete_clip", "generate", "save_edl", "render_now", "voiceover_upload",
-    "voiceover_complete", "voiceover_delete", "stats", "insights",
+    "voiceover_complete", "voiceover_delete", "reference_upload", "reference_complete", "reference_delete",
+    "stats", "insights",
 }
 
 
@@ -422,6 +483,9 @@ ROUTES = [
     ("PUT", rf"/projects/{ID}/clips/order", order_clips),
     ("POST", rf"/projects/{ID}/clips/{ID}/complete", complete_clip),
     ("DELETE", rf"/projects/{ID}/clips/{ID}", delete_clip),
+    ("POST", rf"/projects/{ID}/reference", reference_upload),
+    ("POST", rf"/projects/{ID}/reference/complete", reference_complete),
+    ("DELETE", rf"/projects/{ID}/reference", reference_delete),
     ("POST", rf"/projects/{ID}/generate", generate),
     ("PUT", rf"/projects/{ID}/edl", save_edl),
     ("POST", rf"/projects/{ID}/render", render_now),

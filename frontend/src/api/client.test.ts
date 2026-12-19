@@ -31,6 +31,25 @@ describe("createHttpApi", () => {
     expect(err.status).toBe(400);
   });
 
+  it("saves the brief and handles the example video", async () => {
+    const fetchImpl = vi.fn(async () => json(200, { id: "p1", uploadUrl: "https://s3/put" }));
+    const api = createHttpApi("/api", async () => "t", fetchImpl as unknown as typeof fetch);
+    await api.setBrief("p1", "Football highlights");
+    await api.startReference("p1", new File(["ab"], "style.mp4", { type: "video/mp4" }));
+    await api.completeReference("p1", 12.5);
+    await api.deleteReference("p1");
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([u, i]) => `${i.method} ${u}`)).toEqual([
+      "PATCH /api/projects/p1",
+      "POST /api/projects/p1/reference",
+      "POST /api/projects/p1/reference/complete",
+      "DELETE /api/projects/p1/reference",
+    ]);
+    expect(JSON.parse(String(calls[0][1].body))).toEqual({ brief: "Football highlights" });
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ filename: "style.mp4", contentType: "video/mp4", size: 2 });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ duration: 12.5 });
+  });
+
   it("sends clip metadata when adding a clip", async () => {
     const fetchImpl = vi.fn(async () => json(200, { clip: { id: "c1" }, uploadUrl: "https://s3/put" }));
     const api = createHttpApi("/api", async () => "t", fetchImpl as unknown as typeof fetch);

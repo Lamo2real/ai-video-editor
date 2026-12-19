@@ -93,10 +93,18 @@ def public(p: dict) -> dict:
             "duration": r["duration"], "renderedAt": r["renderedAt"],
         }
     voiceover = {"url": c.presign_get(p["voiceover"]["key"])} if p.get("voiceover") else None
+    ref = p.get("reference")
+    reference = None
+    if ref:
+        a = ref.get("analysis") or {}
+        reference = {"filename": ref.get("filename") or "Example video", "url": c.presign_get(ref["key"]),
+                     "duration": ref.get("duration") or a.get("duration"),
+                     "averageShot": a.get("averageShot")}
     return {
         "id": p["id"], "title": p["title"], "status": p["status"], "stage": p.get("stage"),
         "error": p.get("error"), "createdAt": p["createdAt"], "updatedAt": p["updatedAt"],
         "clips": out_clips, "edl": p.get("edl"), "render": render, "voiceover": voiceover,
+        "brief": p.get("brief") or "", "reference": reference,
         "suggestedCaption": p.get("caption") or p.get("suggestedCaption"),
         "planModel": p.get("planModel"), "userEdited": bool(p.get("userEdited")),
         "publications": [{k: x.get(k) for k in ("platform", "status", "url", "error", "publishedAt", "stats")}

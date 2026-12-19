@@ -80,7 +80,7 @@ output, .shot-badge { font-size: var(--fs-xs); font-weight: 500; color: var(--te
 /* Glass: refracts the haze in Chromium, frosted blur elsewhere, always a lit top edge. */
 .glass,
 .progress-panel, .shot, .caption, .tile, .chart, .money-card, .pick, .pub-row, .perf-row,
-.conn-list, .plat-list, .clip-list, .auth-card, .install, .insight-card, .segmented, .stepbar ol, .dropzone {
+.conn-list, .plat-list, .clip-list, .brief, .example, .auth-card, .install, .insight-card, .segmented, .stepbar ol, .dropzone {
   background: var(--glass);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
@@ -407,6 +407,53 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .clip-state { font-size: var(--fs-xs); color: var(--text-2); }
 .clip-error { color: var(--err); font-size: var(--fs-xs); }
 .row-actions { display: flex; }
+/* Tell the AI what you want: a description and an example video, both optional. */
+.ai-help { display: grid; gap: var(--s3); max-width: 680px; padding-top: var(--s3); }
+.ai-help-head { display: flex; align-items: baseline; gap: var(--s3); }
+.ai-help-head h3 { margin: 0; font: 500 var(--fs-lg) var(--font-display); letter-spacing: -0.01em; color: var(--text); }
+.optional { font-size: var(--fs-xs); color: var(--text-3); }
+.brief { display: grid; gap: var(--s3); padding: var(--s4) var(--s4) var(--s3); border-radius: var(--r-lg); }
+.brief-label { font-size: var(--fs-sm); font-weight: 500; color: var(--text); }
+textarea.brief-box {
+  width: 100%; min-height: 96px; resize: vertical; padding: var(--s3) var(--s4);
+  background: rgb(255 255 255 / 0.85); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  font: 400 var(--fs-md)/1.5 var(--font);
+  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+textarea.brief-box:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+textarea.brief-box:disabled { opacity: 0.6; }
+.brief-ideas { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.idea {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 var(--s3);
+  border: 1px solid var(--line-strong); border-radius: 999px; background: rgb(255 255 255 / 0.7);
+  color: var(--text-2); font: 500 var(--fs-xs) var(--font);
+  transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+}
+.idea:hover:not(:disabled) { background: #fff; color: var(--text); border-color: rgb(22 26 34 / 0.24); }
+.idea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.idea:disabled { opacity: 0.4; }
+.brief-foot { display: flex; justify-content: space-between; gap: var(--s3); min-height: 20px; }
+.brief-foot [role="status"] { display: inline-flex; align-items: center; gap: 6px; }
+.brief-error { color: var(--err); }
+.tabular { font-variant-numeric: tabular-nums; }
+.example {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--s4);
+  padding: var(--s3) var(--s3) var(--s3) var(--s3); border-radius: var(--r-lg); min-height: 80px;
+}
+.example-thumb {
+  width: 56px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--ink); color: #fff;
+  display: grid; place-items: center; box-shadow: 0 6px 14px -8px rgb(22 26 34 / 0.5);
+}
+.example-thumb.is-empty { background: rgb(255 255 255 / 0.8); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.example-text { display: grid; gap: 2px; min-width: 0; }
+.example-title { font-size: var(--fs-sm); font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.example.is-busy .progress { width: 100%; max-width: 240px; margin-top: 6px; }
+@media (max-width: 480px) {
+  .example { grid-template-columns: 48px minmax(0, 1fr); }
+  .example-thumb { width: 48px; height: 62px; }
+  .example > .btn, .example > .row-actions { grid-column: 1 / -1; justify-self: start; }
+}
+
 .progress { display: block; width: 96px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 240ms var(--ease); }
 @media (max-width: 480px) {
