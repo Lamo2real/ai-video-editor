@@ -87,6 +87,7 @@ def normalize(edl: dict, clip_durations: dict[str, float | None]) -> dict:
                      "y": _clamp(_num(z.get("y"), 0.45), 0, 1)},
             "sfx": sfx if sfx in SFX else None,
             "speed": speed,
+            "cropX": round(_clamp(_num(s.get("cropX"), 0.5), 0, 1), 3),
             "transition": s.get("transition") if s.get("transition") in TRANSITIONS and out["segments"] else "cut",
         })
     if not out["segments"]:

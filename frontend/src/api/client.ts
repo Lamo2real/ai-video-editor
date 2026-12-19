@@ -62,6 +62,16 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     startVoiceover: (id, contentType) => request("POST", `${p(id)}/voiceover`, { contentType }),
     completeVoiceover: (id) => request("POST", `${p(id)}/voiceover/complete`),
     deleteVoiceover: (id) => request("DELETE", `${p(id)}/voiceover`),
+    setBrief: (id, brief) => request("PATCH", p(id), { brief }),
+    startReference: (id, file) =>
+      request("POST", `${p(id)}/reference`, {
+        filename: file.name,
+        contentType: file.type || "video/mp4",
+        size: file.size,
+      }),
+    completeReference: (id, duration) =>
+      request("POST", `${p(id)}/reference/complete`, duration ? { duration } : {}),
+    deleteReference: (id) => request("DELETE", `${p(id)}/reference`),
     listConnections: async () => (await request<{ connections: Connection[] }>("GET", "/connections")).connections,
     startConnection: (platform) => request("POST", `/connections/${encodeURIComponent(platform)}/start`),
     disconnect: async (platform) =>

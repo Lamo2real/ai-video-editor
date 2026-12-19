@@ -51,3 +51,28 @@ def probe(path: str) -> dict:
     if r and w and abs(round(float(r[1]))) % 180 == 90:
         w, h = h, w
     return {"duration": duration, "width": w, "height": h, "hasAudio": "Audio:" in err}
+
+
+_PTS = re.compile(r"pts_time:(\d+(?:\.\d+)?)")
+
+
+def scene_cuts(path: str, seconds: float = 90.0, threshold: float = 0.32) -> list[float]:
+    """Times (s) of hard cuts in the first `seconds` of a video, by frame-difference scene detection."""
+    err = run(["-t", f"{seconds:.1f}", "-i", path, "-an", "-vf",
+               f"scale=160:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"])
+    return sorted({round(float(t), 2) for t in _PTS.findall(err)})
+
+
+def contact_sheet(path: str, duration: float, tiles: int, out: str, landscape: bool) -> float:
+    """One image of `tiles` frames spread over the video, read left to right, top to bottom.
+
+    Returns the spacing between tiles in seconds (tile k is at about k * spacing)."""
+    tiles = max(1, tiles)
+    every = max(0.04, duration / tiles)
+    cols = 4 if tiles >= 4 else tiles
+    rows = -(-tiles // cols)
+    width = 256 if landscape else 160
+    run(["-i", path, "-an", "-vf",
+         f"fps=1/{every:.3f},scale={width}:-2,tile={cols}x{rows}:padding=4:color=white",
+         "-frames:v", "1", "-q:v", "5", out])
+    return round(every, 3)

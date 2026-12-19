@@ -27,6 +27,25 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-20a",
+    date: "2026-12-20",
+    title: "Tell the AI what you want",
+    changes: [
+      {
+        kind: "added",
+        text: "Describe your video on Add clips, like football highlights with every dribble and goal. The AI follows it first. One tap on an idea gives you a good start.",
+      },
+      {
+        kind: "added",
+        text: "Add an example video you like. Your video copies its pace and look.",
+      },
+      {
+        kind: "changed",
+        text: "The AI now finds the big moments in your clips, keeps the main person in the middle and keeps the ball or product in view, even in wide footage.",
+      },
+    ],
+  },
+  {
     id: "2026-12-18a",
     date: "2026-12-18",
     title: "Edits that fit the phone screen",

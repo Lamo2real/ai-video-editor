@@ -20,6 +20,8 @@ log.setLevel(logging.INFO)
 
 MAX_FRAMES_PER_CLIP = 6
 MAX_FRAMES_TOTAL = 48
+SHEET_TILES = 16          # one timeline image per clip, to find the moments that matter
+REFERENCE_SECONDS = 90.0  # the part of an example video that is studied
 
 
 def _workdir() -> str:
@@ -51,14 +53,27 @@ def prepare(event: dict) -> dict:
             info = ffmpeg.probe(src)
             cl["duration"] = round(info["duration"] or 0, 3)
             cl["hasAudio"] = info["hasAudio"]
-            # Frames for the planner (small JPEGs).
+            cl["width"], cl["height"] = info.get("width"), info.get("height")
+            wide = bool(cl["width"] and cl["height"] and cl["width"] > cl["height"])
+            # Frames for the planner (small JPEGs; wider for landscape footage, where people and a ball are small).
             n = per_clip_frames
             for k in range(n):
                 t = cl["duration"] * (k + 0.5) / n
                 jpg = os.path.join(wd, f"f{k}.jpg")
-                ffmpeg.run(["-ss", f"{t:.2f}", "-i", src, "-frames:v", "1", "-vf", "scale=384:-2",
-                            "-q:v", "5", jpg])
+                ffmpeg.run(["-ss", f"{t:.2f}", "-i", src, "-frames:v", "1", "-vf",
+                            f"scale={640 if wide else 384}:-2", "-q:v", "5", jpg])
                 c.s3().upload_file(jpg, c.MEDIA_BUCKET, f"{prefix}/frames/{cl['id']}/{t:.2f}.jpg")
+            # A timeline of the whole clip in one image, so the planner can find the action.
+            if cl["duration"] > 1.0:
+                tiles = max(4, min(SHEET_TILES, round(cl["duration"])))
+                sheet = os.path.join(wd, "sheet.jpg")
+                try:
+                    every = ffmpeg.contact_sheet(src, cl["duration"], tiles, sheet, wide)
+                    skey = f"{prefix}/sheets/{cl['id']}.jpg"
+                    c.s3().upload_file(sheet, c.MEDIA_BUCKET, skey)
+                    cl["sheet"] = {"key": skey, "tiles": tiles, "every": every}
+                except ffmpeg.FfmpegError:
+                    log.warning("no timeline sheet for clip %s", cl["id"])
             if info["hasAudio"]:
                 flac = os.path.join(wd, "audio.flac")
                 ffmpeg.run(["-i", src, "-vn", "-ac", "1", "-ar", "16000", flac])
@@ -77,8 +92,57 @@ def prepare(event: dict) -> dict:
         finally:
             shutil.rmtree(wd, ignore_errors=True)
     by_id = {cl["id"]: cl for cl in clips}
-    store.update(uid, pid, clips=[by_id.get(cl["id"], cl) for cl in p["clips"]], stage="transcribing")
+    fields = {"clips": [by_id.get(cl["id"], cl) for cl in p["clips"]], "stage": "transcribing"}
+    if p.get("reference"):
+        fields["reference"] = study_reference(p["reference"], prefix)
+    store.update(uid, pid, **fields)
     return {**event, "jobs": jobs, "done": not jobs}
+
+
+def study_reference(ref: dict, prefix: str) -> dict:
+    """Measure an example video once: its length, where it cuts, and a timeline image of how it looks."""
+    if (ref.get("analysis") or {}).get("key") == ref["key"]:
+        return ref
+    wd = _workdir()
+    try:
+        src = _download(ref["key"], os.path.join(wd, "ref" + os.path.splitext(ref["key"])[1]))
+        info = ffmpeg.probe(src)
+        dur = float(info["duration"] or 0)
+        span = min(dur, REFERENCE_SECONDS)
+        cuts = [t for t in ffmpeg.scene_cuts(src, span) if 0.15 < t < span - 0.15]
+        edges = [0.0, *cuts, span]
+        shots = [round(b - a, 2) for a, b in zip(edges, edges[1:]) if b - a > 0.05]
+        wide = bool(info.get("width") and info.get("height") and info["width"] > info["height"])
+        a = {"key": ref["key"], "duration": round(dur, 2), "studied": round(span, 2),
+             "width": info.get("width"), "height": info.get("height"), "hasAudio": info["hasAudio"],
+             "shots": len(shots), "cuts": cuts[:60],
+             "averageShot": round(sum(shots) / len(shots), 2) if shots else None,
+             "shortestShot": min(shots) if shots else None, "longestShot": max(shots) if shots else None}
+        if span > 1.0:
+            sheet = os.path.join(wd, "sheet.jpg")
+            a["every"] = ffmpeg.contact_sheet(src, span, SHEET_TILES, sheet, wide)
+            a["tiles"] = SHEET_TILES
+            a["sheetKey"] = f"{prefix}/reference/sheet.jpg"
+            c.s3().upload_file(sheet, c.MEDIA_BUCKET, a["sheetKey"])
+        return {**ref, "analysis": a}
+    except Exception:  # noqa: BLE001 - an example that can't be read never stops the video
+        log.exception("could not study the example video")
+        return ref
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+
+
+def _load_sheets(clips: list[dict], ref: dict | None) -> dict[str, bytes]:
+    out = {}
+    keys = {cl["id"]: cl["sheet"]["key"] for cl in clips if cl.get("sheet")}
+    if ref and (ref.get("analysis") or {}).get("sheetKey"):
+        keys["reference"] = ref["analysis"]["sheetKey"]
+    for k, key in keys.items():
+        try:
+            out[k] = c.s3().get_object(Bucket=c.MEDIA_BUCKET, Key=key)["Body"].read()
+        except Exception:  # noqa: BLE001
+            log.warning("timeline sheet %s is missing", key)
+    return out
 
 
 def check(event: dict) -> dict:
@@ -136,8 +200,10 @@ def plan(event: dict) -> dict:
     words = _load_words(prefix, clips)
     c.s3().put_object(Bucket=c.MEDIA_BUCKET, Key=f"{prefix}/transcripts/words.json",
                       Body=json.dumps(words).encode(), ContentType="application/json")
-    edl, source, caption, model = planner.plan(clips, words, _load_frames(prefix, clips),
-                                               social.planner_brief(uid), ai.user_model(uid))
+    ref = p.get("reference")
+    edl, source, caption, model = planner.plan(
+        clips, words, _load_frames(prefix, clips), social.planner_brief(uid), ai.user_model(uid),
+        brief=p.get("brief") or "", reference=(ref or {}).get("analysis"), sheets=_load_sheets(clips, ref))
     store.update(uid, pid, edl=edl, planSource=source, suggestedCaption=caption,
                  planModel=ai.name_of(model) if model else None, userEdited=False)
     return {**event, "planSource": source}

@@ -86,16 +86,24 @@ def _bedrock():
 
 
 def _thin_images(parts: list[tuple], limit: int) -> list[tuple]:
+    """Keeps at most `limit` images: timelines first (they cover a whole clip), then frames spread evenly."""
     idx = [i for i, p in enumerate(parts) if p[0] == "jpeg"]
     if len(idx) <= limit:
         return parts
-    keep = {idx[round(k * (len(idx) - 1) / (limit - 1))] for k in range(limit)}
+    first = [i for i in idx if i and parts[i - 1][0] == "text" and parts[i - 1][1].startswith("timeline of ")]
+    keep = set(first[:limit])
+    rest = [i for i in idx if i not in keep]
+    room = limit - len(keep)
+    if room == 1:
+        keep.add(rest[len(rest) // 2])
+    elif room > 1:
+        keep |= {rest[round(k * (len(rest) - 1) / (room - 1))] for k in range(room)}
     out = []
     for i, p in enumerate(parts):
         if p[0] != "jpeg" or i in keep:
             out.append(p)
-        elif out and out[-1][0] == "text" and out[-1][1].startswith("frame of "):
-            out.pop()  # drop the label of a frame that was left out
+        elif out and out[-1][0] == "text" and out[-1][1].startswith(("frame of ", "timeline of ")):
+            out.pop()  # drop the label of an image that was left out
     return out
 
 
