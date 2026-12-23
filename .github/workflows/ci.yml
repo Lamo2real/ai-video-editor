@@ -30,6 +30,9 @@ jobs:
       - run: ruff check backend --select E9,F
       - run: python -m pytest -q
         working-directory: backend
+      # The real cloud code and the real helper together, from pairing to the finished video.
+      - run: ruff check e2e --select E9,F
+      - run: python -m pytest -q e2e
 
   link:
     runs-on: ubuntu-latest
