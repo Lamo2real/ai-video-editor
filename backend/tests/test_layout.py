@@ -1,4 +1,4 @@
-from cutline import captions, layout, planner
+from cutline import layout, planner
 from cutline.edl import build_captions
 
 
@@ -17,23 +17,11 @@ def test_captions_default_to_the_middle_band():
 
 
 def test_caption_sits_in_the_text_band_and_stays_safe():
-    ass = captions.build_ass([{"start": 0, "end": 1, "position": "middle",
-                               "words": [{"text": "this simple", "start": 0, "end": 1}]}])
-    y = int(ass.split(r"\pos(540,")[1].split(")")[0]) / captions.H
-    assert layout.TEXT_BAND[0] <= y <= layout.TEXT_BAND[1]
+    assert layout.TEXT_BAND[0] <= layout.caption_center("middle", 0.03) <= layout.TEXT_BAND[1]
     for pos in ("upper", "middle", "lower"):
-        long = [{"text": w, "start": 0, "end": 1, "emphasis": True} for w in "a very long caption line".split()]
-        h = captions.block_height(long)
-        c = layout.caption_center(pos, h)
-        assert c - h / 2 >= layout.SAFE_TEXT_Y[0] - 1e-9 and c + h / 2 <= layout.SAFE_TEXT_Y[1] + 1e-9
-
-
-def test_caption_lines_fit_inside_the_side_buttons():
-    for n in (4, 12, 20):
-        line = "W" * n
-        assert captions.CAPS_EM * len(line) * captions.big_size(line) <= captions.SAFE_WIDTH + 1
-    # Anything longer wraps inside the safe margins instead of running under the buttons.
-    assert "WrapStyle: 0" in captions.HEADER and f",{captions.MARGIN},{captions.MARGIN}," in captions.HEADER
+        for h in (0.03, 0.2, 0.4):
+            c = layout.caption_center(pos, h)
+            assert c - h / 2 >= layout.SAFE_TEXT_Y[0] - 1e-9 and c + h / 2 <= layout.SAFE_TEXT_Y[1] + 1e-9
 
 
 def test_eyes_too_high_are_moved_down_to_the_line():

@@ -19,6 +19,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from . import common as c
+from . import resolve_link
 
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 # The invite link works this long (Cognito's temporary password lifetime, set in auth.tf).
@@ -248,6 +249,7 @@ def set_enabled(email: str, enabled: bool) -> dict:
 
 
 def _delete_data(sub: str) -> None:
+    resolve_link.forget(sub)  # first, so their computer can't write anything back
     table, kwargs = c.table(), {"KeyConditionExpression": Key("pk").eq(f"USER#{sub}")}
     while True:
         res = table.query(**kwargs)

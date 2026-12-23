@@ -14,6 +14,5 @@ python3 -m pip install --quiet --target "$OUT/worker" \
 # The Lambda runtime already ships boto3/botocore; drop them to stay under the 250 MB limit.
 rm -rf "$OUT"/worker/{boto3,botocore,s3transfer}* "$OUT"/worker/*/__pycache__
 cp -r "$ROOT/backend/src/cutline" "$OUT/worker/"
-mkdir -p "$OUT/worker/assets" && cp -r "$ROOT/backend/assets/fonts" "$OUT/worker/assets/"
 (cd "$OUT/worker" && zip -qr -9 "$OUT/worker.zip" .)
 du -sh "$OUT/worker" "$OUT"/*.zip

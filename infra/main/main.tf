@@ -26,7 +26,7 @@ variable "bedrock_region" {
 variable "model_id" {
   description = "Default editor model for people who have not picked one. See backend/src/cutline/ai.py."
   type        = string
-  default     = "global.openai.gpt-6.3-astra"
+  default     = "global.anthropic.claude-opus-5-6"
 }
 
 variable "allowed_emails" {

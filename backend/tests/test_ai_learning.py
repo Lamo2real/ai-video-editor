@@ -19,33 +19,67 @@ def _seg(length, speed=1, transition="cut", zoom=None, sfx=None):
 
 # ---- models ---------------------------------------------------------------------------------------
 
-def test_astra_is_the_default_and_fable_the_fallback():
-    assert ai.DEFAULT_MODEL == "global.openai.gpt-6.3-astra"
-    assert ai.FALLBACK_MODEL in ai.BY_ID and not ai.is_claude(ai.DEFAULT_MODEL)
+OPUS, ASTRA = "global.anthropic.claude-opus-5-6", "global.openai.gpt-6.3-astra"
 
 
-def test_complete_falls_back_when_the_chosen_model_fails(monkeypatch):
+def test_two_models_and_each_is_the_others_backup():
+    assert ai.DEFAULT_MODEL == OPUS and [m["id"] for m in ai.MODELS] == [OPUS, ASTRA]
+    assert ai.fallback_for(OPUS) == ASTRA and ai.fallback_for(ASTRA) == OPUS
+
+
+@pytest.mark.parametrize("chosen,backup", [(OPUS, ASTRA), (ASTRA, OPUS)])
+def test_complete_falls_back_when_the_chosen_model_fails(monkeypatch, chosen, backup):
     calls = []
 
-    def converse(model, *_a):
+    def call(model, *_a):
         calls.append(model)
-        raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no access"}}, "Converse")
-
-    def claude(model, *_a):
-        calls.append(model)
+        if model == chosen:
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no access"}}, "Converse")
         return '{"segments": []}'
 
-    monkeypatch.setattr(ai, "_call_converse", converse)
-    monkeypatch.setattr(ai, "_call_claude", claude)
-    text, used = ai.complete(ai.DEFAULT_MODEL, "sys", [("text", "hi")])
-    assert calls == [ai.DEFAULT_MODEL, ai.FALLBACK_MODEL] and used == ai.FALLBACK_MODEL and text
+    monkeypatch.setattr(ai, "_call_converse", call)
+    monkeypatch.setattr(ai, "_call_claude", call)
+    text, used = ai.complete(chosen, "sys", [("text", "hi")])
+    assert calls == [chosen, backup] and used == backup and text
+
+
+def test_a_removed_choice_becomes_the_default(monkeypatch):
+    monkeypatch.setattr(ai.c, "table", lambda: _Table({"model": "global.anthropic.claude-fable-5-1"}))
+    monkeypatch.setattr(ai, "availability", lambda: {OPUS: True, ASTRA: False})
+    out = ai.models_for("u1")
+    assert out["selected"] == out["default"] == OPUS and out["fallback"] == ASTRA
+    assert [m["available"] for m in out["models"]] == [True, False]
+    monkeypatch.setattr(ai.c, "table", lambda: _Table({"model": ASTRA}))
+    assert ai.models_for("u1")["fallback"] == OPUS
+
+
+def test_opus_gets_no_settings_it_rejects(monkeypatch):
+    seen = {}
+
+    class Messages:
+        def stream(self, **kw):
+            seen.update(kw)
+            raise RuntimeError("stop here")
+    monkeypatch.setattr(ai, "_anthropic", lambda: type("C", (), {"messages": Messages()})())
+    with pytest.raises(RuntimeError):
+        ai._call_claude(OPUS, "sys", [("text", "hi"), ("jpeg", b"x")], 100, "high")
+    assert set(seen) == {"model", "max_tokens", "system", "output_config", "messages"}
+    assert [m["role"] for m in seen["messages"]] == ["user"]
+
+
+def test_a_saved_model_check_from_before_the_models_changed_is_not_used(monkeypatch):
+    import time as _t
+    table = _Table({"models": {"global.anthropic.claude-fable-5-1": True}, "checkedAt": int(_t.time())})
+    monkeypatch.setattr(ai.c, "table", lambda: table)
+    monkeypatch.setattr(ai, "_probe", lambda m: m == OPUS)
+    assert ai.availability() == {OPUS: True, ASTRA: False} and table.saved["models"] == {OPUS: True, ASTRA: False}
 
 
 def test_planner_reports_the_model_that_answered(monkeypatch):
     monkeypatch.setattr(ai, "complete", lambda *a, **k: ('{"segments": [{"clipId": "a", "in": 0, "out": 1.5}]}',
-                                                         "global.anthropic.claude-opus-5-5"))
+                                                         "global.anthropic.claude-opus-5-6"))
     edl, source, _cap, used = planner.plan([{"id": "a", "duration": 3.0}], {"a": []}, {}, model=ai.DEFAULT_MODEL)
-    assert source == "ai" and used == "global.anthropic.claude-opus-5-5" and len(edl["segments"]) == 1
+    assert source == "ai" and used == "global.anthropic.claude-opus-5-6" and len(edl["segments"]) == 1
 
 
 def test_only_missing_or_forbidden_models_count_as_unreachable():
@@ -127,7 +161,7 @@ def test_model_check_answers_fast_when_a_model_is_slow(monkeypatch):
     status = ai.availability()
     assert _t.time() - start < 1.5
     assert status["global.openai.gpt-6.3-astra"] is True  # still checking: not shown as off
-    assert status["global.anthropic.claude-opus-5-5"] is False
+    assert status["global.anthropic.claude-opus-5-6"] is False
     assert table.saved is None  # an unfinished check is not cached
 
 

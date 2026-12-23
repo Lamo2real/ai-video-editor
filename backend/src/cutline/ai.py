@@ -1,8 +1,8 @@
 """The AI models Cutline can edit with, the choice each person makes, and one way to call any of them.
 
 Every model runs on Amazon Bedrock in the app's own AWS account. Claude models go through the Anthropic
-SDK; other makers' models (OpenAI GPT) go through Bedrock's Converse API. If the chosen model cannot be
-reached, the call moves on to the fallback model, so a video is still edited.
+SDK; other makers' models (OpenAI GPT) go through Bedrock's Converse API. There are two models, and each is
+the other's backup: if the chosen one cannot answer, the call moves on, so a video is still edited.
 """
 from __future__ import annotations
 
@@ -20,18 +20,13 @@ from . import common as c
 log = logging.getLogger(__name__)
 
 MODELS = [
+    {"id": "global.anthropic.claude-opus-5-6", "name": "Claude Opus 5.6", "maker": "Anthropic",
+     "note": "Anthropic's flagship. Careful edits, and follows detailed requests closely."},
     {"id": "global.openai.gpt-6.3-astra", "name": "GPT-6.3 Astra", "maker": "OpenAI",
-     "note": "OpenAI's newest flagship. Sees your frames and plans the whole edit."},
-    {"id": "global.anthropic.claude-fable-5-2", "name": "Claude Fable 5.2", "maker": "Anthropic",
-     "note": "Anthropic's most capable model. Careful, detailed edits."},
-    {"id": "global.anthropic.claude-opus-5-5", "name": "Claude Opus 5.5", "maker": "Anthropic",
-     "note": "Strong all-rounder, a little faster."},
-    {"id": "global.anthropic.claude-fable-5-1", "name": "Claude Fable 5.1", "maker": "Anthropic",
-     "note": "The model Cutline used first. Also the backup when another model is unavailable."},
+     "note": "OpenAI's flagship. Sees your frames and plans the whole edit."},
 ]
 BY_ID = {m["id"]: m for m in MODELS}
 DEFAULT_MODEL = os.environ.get("MODEL_ID") or MODELS[0]["id"]
-FALLBACK_MODEL = "global.anthropic.claude-fable-5-1"
 if DEFAULT_MODEL not in BY_ID:
     DEFAULT_MODEL = MODELS[0]["id"]
 
@@ -46,6 +41,11 @@ class Declined(RuntimeError):
 
 def name_of(model: str) -> str:
     return BY_ID.get(model, {}).get("name", model)
+
+
+def fallback_for(model: str) -> str:
+    """The model that is not the chosen one."""
+    return next(m["id"] for m in MODELS if m["id"] != model)
 
 
 def is_claude(model: str) -> bool:
@@ -135,9 +135,10 @@ def _call_converse(model: str, system: str, parts: list[tuple], max_tokens: int,
 
 def complete(model: str, system: str, parts: list[tuple], *, max_tokens: int = 32000,
              effort: str = "high") -> tuple[str, str]:
-    """Runs the chosen model, then the fallback model. Returns (text, model that answered)."""
+    """Runs the chosen model, then the other one. Returns (text, model that answered)."""
+    model = model if model in BY_ID else DEFAULT_MODEL
     tried, last = [], None
-    for m in dict.fromkeys([model, FALLBACK_MODEL]):
+    for m in (model, fallback_for(model)):
         call = _call_claude if is_claude(m) else _call_converse
         try:
             return call(m, system, parts, max_tokens, effort), m
@@ -201,8 +202,10 @@ def availability(refresh: bool = False) -> dict[str, bool]:
     key = {"pk": "APP", "sk": "MODEL_STATUS"}
     try:
         item = c.table().get_item(Key=key).get("Item")
-        if item and not refresh and time.time() - float(item.get("checkedAt", 0)) < STATUS_TTL:
-            return {k: bool(v) for k, v in item.get("models", {}).items()}
+        saved = (item or {}).get("models", {})
+        if (set(BY_ID) <= set(saved) and not refresh
+                and time.time() - float(item.get("checkedAt", 0)) < STATUS_TTL):
+            return {k: bool(saved[k]) for k in BY_ID}
         pool = ThreadPoolExecutor(max_workers=len(MODELS))
         futures = {m: pool.submit(_probe, m) for m in BY_ID}
         wait(futures.values(), timeout=PROBE_BUDGET)
@@ -217,10 +220,10 @@ def availability(refresh: bool = False) -> dict[str, bool]:
 
 
 def models_for(uid: str) -> dict:
-    status = availability()
+    status, selected = availability(), user_model(uid)
     return {
-        "selected": user_model(uid),
+        "selected": selected,
         "default": DEFAULT_MODEL,
-        "fallback": FALLBACK_MODEL,
+        "fallback": fallback_for(selected),
         "models": [{**m, "available": status.get(m["id"], True)} for m in MODELS],
     }

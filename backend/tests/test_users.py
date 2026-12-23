@@ -12,7 +12,7 @@ class FakeTable:
     def __init__(self):
         self.items = {}
 
-    def get_item(self, Key):
+    def get_item(self, Key, **_):
         item = self.items.get((Key["pk"], Key["sk"]))
         return {"Item": item} if item else {}
 
