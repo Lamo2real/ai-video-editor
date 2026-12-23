@@ -49,7 +49,7 @@ data "aws_iam_policy_document" "api" {
   }
   statement {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.media.arn}/users/*"]
+    resources = ["${aws_s3_bucket.media.arn}/users/*", "${aws_s3_bucket.media.arn}/uploads/*"]
   }
   statement {
     actions   = ["s3:ListBucket"]
@@ -127,12 +127,19 @@ data "aws_iam_policy_document" "worker" {
     resources = ["${aws_cloudwatch_log_group.worker.arn}:*"]
   }
   statement {
-    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+    # PutItem: it queues jobs for the person's computer.
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.main.arn]
   }
   statement {
     actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.media.arn}/users/*"]
+    resources = ["${aws_s3_bucket.media.arn}/users/*", "${aws_s3_bucket.media.arn}/uploads/*"]
+  }
+  statement {
+    # The raw video from DaVinci Resolve is removed once the final one is stored, and a final one that
+    # nobody waits for any more is removed too.
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.media.arn}/uploads/*", "${aws_s3_bucket.media.arn}/users/*/projects/*/renders/*"]
   }
   statement {
     actions   = ["s3:ListBucket"]
@@ -174,13 +181,13 @@ resource "aws_lambda_function" "worker" {
   runtime       = "python3.12"
   handler       = "cutline.pipeline.handler"
   architectures = ["x86_64"]
-  memory_size   = 10240
+  memory_size   = 6144 # frames and timeline images of long 4K clips still need several CPUs
   timeout       = 900
   s3_bucket     = aws_s3_object.worker_zip.bucket
   s3_key        = aws_s3_object.worker_zip.key
   ephemeral_storage { size = 10240 }
   environment {
-    variables = merge(local.common_env, { FONTS_DIR = "/var/task/assets/fonts" })
+    variables = local.common_env
   }
   depends_on = [aws_cloudwatch_log_group.worker]
 }
@@ -268,7 +275,7 @@ locals {
     BackoffRate     = 2
   }]
   catch = [{ ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Fail" }]
-  task = { for t in ["prepare", "check", "plan", "render"] : t => {
+  task = { for t in ["prepare", "check", "plan", "revise", "dispatch", "finish"] : t => {
     Type       = "Task"
     Resource   = "arn:aws:states:::lambda:invoke"
     Parameters = { FunctionName = aws_lambda_function.worker.arn, "Payload.$" = "States.JsonMerge($, States.StringToJson('{\"task\":\"${t}\"}'), false)" }
@@ -282,14 +289,18 @@ resource "aws_sfn_state_machine" "pipeline" {
   name     = "${local.name}-pipeline"
   role_arn = aws_iam_role.sfn.arn
   definition = jsonencode({
-    Comment        = "generate: prepare, wait for transcripts, plan, render. render/voiceover: render only."
+    Comment        = "Plans or changes an edit and queues it for DaVinci Resolve. Its report starts mode finish. See docs/RESOLVE.md."
     TimeoutSeconds = 3600
     StartAt        = "Mode"
     States = {
       Mode = {
-        Type    = "Choice"
-        Choices = [{ Variable = "$.mode", StringEquals = "generate", Next = "Prepare" }]
-        Default = "Render"
+        Type = "Choice"
+        Choices = [
+          { Variable = "$.mode", StringEquals = "generate", Next = "Prepare" },
+          { Variable = "$.mode", StringEquals = "prompt", Next = "Revise" },
+          { Variable = "$.mode", StringEquals = "finish", Next = "Finish" },
+        ]
+        Default = "Dispatch"
       }
       Prepare = merge(local.task.prepare, { Next = "TranscriptsDone" })
       TranscriptsDone = {
@@ -299,8 +310,21 @@ resource "aws_sfn_state_machine" "pipeline" {
       }
       Wait   = { Type = "Wait", Seconds = 8, Next = "Check" }
       Check  = merge(local.task.check, { Next = "TranscriptsDone" })
-      Plan   = merge(local.task.plan, { Next = "Render" })
-      Render = merge(local.task.render, { End = true })
+      Plan   = merge(local.task.plan, { Next = "Dispatch" })
+      Revise = merge(local.task.revise, { Next = "EditChanged" })
+      EditChanged = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.changed", BooleanEquals = true, Next = "Dispatch" }]
+        Default = "Done"
+      }
+      Dispatch = merge(local.task.dispatch, { End = true })
+      Finish   = merge(local.task.finish, { Next = "Corrected" })
+      Corrected = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.again", BooleanEquals = true, Next = "Dispatch" }]
+        Default = "Done"
+      }
+      Done = { Type = "Succeed" }
       Fail = {
         Type     = "Task"
         Resource = "arn:aws:states:::lambda:invoke"

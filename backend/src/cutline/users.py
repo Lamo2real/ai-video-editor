@@ -19,6 +19,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from . import common as c
+from . import resolve_link
 
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 # The invite link works this long (Cognito's temporary password lifetime, set in auth.tf).
@@ -241,13 +242,18 @@ def set_enabled(email: str, enabled: bool) -> dict:
         raise LookupError("That person has not signed up yet.")
     if enabled:
         _cognito().admin_enable_user(UserPoolId=_pool(), Username=account["username"])
+        if account.get("sub"):
+            resolve_link.unblock(account["sub"])
     else:
         _cognito().admin_disable_user(UserPoolId=_pool(), Username=account["username"])
+        if account.get("sub"):
+            resolve_link.block(account["sub"])  # their computer has its own token, so signing out is not enough
         _cognito().admin_user_global_sign_out(UserPoolId=_pool(), Username=account["username"])
     return get_user(email)
 
 
 def _delete_data(sub: str) -> None:
+    resolve_link.forget(sub)  # first, so their computer can't write anything back
     table, kwargs = c.table(), {"KeyConditionExpression": Key("pk").eq(f"USER#{sub}")}
     while True:
         res = table.query(**kwargs)
@@ -277,3 +283,4 @@ def remove(email: str) -> None:
         _cognito().admin_delete_user(UserPoolId=_pool(), Username=account["username"])
         if account.get("sub"):
             _delete_data(account["sub"])
+            resolve_link.block(account["sub"])  # their sign-in still works for up to an hour

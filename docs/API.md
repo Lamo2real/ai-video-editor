@@ -1,6 +1,7 @@
 # API and edit format contract
 
-The frontend and backend both build against this file. Change it first, then the code.
+The frontend and backend both build against this file. Change it first, then the code. Editing happens in DaVinci
+Resolve on the person's computer: `docs/RESOLVE.md` adds the connection, prompt and helper endpoints, and extends `Project`.
 
 ## Runtime config
 
@@ -34,9 +35,9 @@ All paths are under `/api` (same CloudFront origin as the app, so no CORS). Erro
 | POST | `/projects/{id}/clips/{clipId}/complete` | | `Project` |
 | PUT | `/projects/{id}/clips/order` | `{ clipIds: string[] }` | `Project` |
 | DELETE | `/projects/{id}/clips/{clipId}` | | `Project` |
-| POST | `/projects/{id}/generate` | | `Project` (status `processing`, AI plans and renders) |
+| POST | `/projects/{id}/generate` | | `Project` (status `processing`: the AI plans, DaVinci Resolve edits and renders) |
 | PUT | `/projects/{id}/edl` | `{ edl: Edl }` | `Project` (saves manual edits, does not render) |
-| POST | `/projects/{id}/render` | | `Project` (renders the saved EDL) |
+| POST | `/projects/{id}/render` | | `Project` (DaVinci Resolve rebuilds the saved edit) |
 | POST | `/projects/{id}/voiceover` | `{ contentType }` | `{ uploadUrl }` |
 | POST | `/projects/{id}/voiceover/complete` | | `Project` (cleans the voice and re-renders) |
 | DELETE | `/projects/{id}/voiceover` | | `Project` (re-renders without voiceover) |
@@ -49,7 +50,7 @@ Poll `GET /projects/{id}` every 3 s while `status` is `processing`.
 type Project = {
   id: string; title: string;
   status: "draft" | "processing" | "ready" | "failed";
-  stage: "transcribing" | "planning" | "rendering" | "voiceover" | null;
+  stage: ... | null;                              // see docs/RESOLVE.md
   error: string | null;
   createdAt: string; updatedAt: string;          // ISO 8601
   clips: Clip[];                                  // sorted by order
@@ -147,10 +148,10 @@ do not set `userEdited`, so learning does not mistake the owner's taste for thei
 
 ## AI editor models and learning
 
-Every model runs on Amazon Bedrock in the app's account (`backend/src/cutline/ai.py`). The default is
-GPT-6.3 Astra (`global.openai.gpt-6.3-astra`, through the Converse API); Claude Fable 5.2, Claude Opus 5.5
-and Claude Fable 5.1 go through the Anthropic SDK. Each person picks one in Settings. If the chosen model
-fails, Claude Fable 5.1 makes the edit, then the rule-based planner. `available` comes from a tiny request
+Every model runs on Amazon Bedrock in the app's account (`backend/src/cutline/ai.py`). There are two: Claude Opus 5.6
+(`global.anthropic.claude-opus-5-6`, through the Anthropic SDK, the default) and GPT-6.3 Astra
+(`global.openai.gpt-6.3-astra`, through the Converse API). Each person picks one. If the chosen model fails, the other one
+makes the edit, then (first edit only) the rule-based planner. `available` comes from a tiny request
 per model, cached for 6 hours. `Project.planModel` names the model that made the edit, `Project.userEdited`
 is true once the person saved their own changes.
 

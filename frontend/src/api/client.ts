@@ -59,6 +59,8 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     generate: (id) => request("POST", `${p(id)}/generate`),
     saveEdl: (id, edl: Edl) => request("PUT", `${p(id)}/edl`, { edl }),
     render: (id) => request("POST", `${p(id)}/render`),
+    prompt: (id, text) => request("POST", `${p(id)}/prompt`, { text }),
+    cancel: (id) => request("POST", `${p(id)}/cancel`),
     startVoiceover: (id, contentType) => request("POST", `${p(id)}/voiceover`, { contentType }),
     completeVoiceover: (id) => request("POST", `${p(id)}/voiceover/complete`),
     deleteVoiceover: (id) => request("DELETE", `${p(id)}/voiceover`),
@@ -72,6 +74,9 @@ export function createHttpApi(base: string, getToken: TokenSource, fetchImpl: ty
     completeReference: (id, duration) =>
       request("POST", `${p(id)}/reference/complete`, duration ? { duration } : {}),
     deleteReference: (id) => request("DELETE", `${p(id)}/reference`),
+    getResolve: () => request("GET", "/resolve"),
+    pairResolve: () => request("POST", "/resolve/pair"),
+    disconnectResolve: () => request("DELETE", "/resolve"),
     listConnections: async () => (await request<{ connections: Connection[] }>("GET", "/connections")).connections,
     startConnection: (platform) => request("POST", `/connections/${encodeURIComponent(platform)}/start`),
     disconnect: async (platform) =>

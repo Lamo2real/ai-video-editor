@@ -183,20 +183,3 @@ def test_cuts_and_timeline_of_a_real_video(tmp_path):
     sheet = tmp_path / "sheet.jpg"
     every = ffmpeg.contact_sheet(str(video), 6.0, 8, str(sheet), landscape=False)
     assert sheet.stat().st_size > 0 and abs(every - 0.75) < 0.01
-
-
-@pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg not installed")
-def test_shot_renders_with_the_window_slid_right(tmp_path):
-    from cutline import render
-    src = tmp_path / "wide.mp4"
-    # Left half black, right half white: a window slid to the right edge shows only white.
-    ffmpeg.run(["-f", "lavfi", "-i", "color=c=black:size=1920x1080:rate=30:duration=1", "-vf",
-                "drawbox=x=960:y=0:w=960:h=1080:color=white:t=fill", "-c:v", "libx264", "-preset",
-                "ultrafast", "-pix_fmt", "yuv420p", str(src)])
-    out = tmp_path / "shot.mov"
-    seg = {"in": 0.0, "out": 0.8, "speed": 1.0, "cropX": 1.0, "transition": "cut",
-           "zoom": {"from": 1.0, "to": 1.0, "x": 0.5, "y": 0.5}}
-    render.render_segment(seg, str(src), False, str(out))
-    raw = tmp_path / "f.gray"
-    ffmpeg.run(["-i", str(out), "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", str(raw)])
-    assert raw.read_bytes()[0] > 200

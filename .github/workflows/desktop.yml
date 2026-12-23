@@ -2,10 +2,10 @@ name: Desktop apps
 
 on:
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
+    paths: ["desktop/**", "link/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
+    paths: ["desktop/**", "link/**", ".github/workflows/desktop.yml", "desktop/app-icon.png"]
   workflow_dispatch:
 
 permissions:
@@ -44,12 +44,25 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Cutline Link
+        working-directory: .
+        run: python link/build.py desktop/src-tauri/cutline-link.pyz
       - run: npm ci
       - run: npm run icons
       - name: Build installer
         shell: bash
         run: |
           if [ -n "${{ vars.APP_URL }}" ]; then
+            # Only the site this build opens may use Cutline Link.
+            node -e '
+              const fs = require("fs"), file = "src-tauri/capabilities/default.json";
+              const capability = JSON.parse(fs.readFileSync(file, "utf8"));
+              capability.remote.urls = [new URL(process.argv[1]).origin];
+              fs.writeFileSync(file, JSON.stringify(capability, null, 2));
+            ' "${{ vars.APP_URL }}"
             npx tauri build ${{ matrix.args }} --config "{\"build\":{\"frontendDist\":\"${{ vars.APP_URL }}\"}}"
           else
             npx tauri build ${{ matrix.args }}
@@ -82,7 +95,8 @@ jobs:
           body: |
             **Mac:** download Cutline-Mac.dmg, open it and drag Cutline to Applications. The first time, right-click Cutline and choose Open (the app is not signed with an Apple certificate yet).
             **Windows:** download Cutline-Windows-Setup.exe and run it. If Windows SmartScreen warns, choose More info, then Run anyway.
-            The app always opens the newest version of Cutline, so you never need to update it.
+            Videos are edited in DaVinci Resolve Studio on your computer. You also need Python 3.9 or newer (64-bit) from https://www.python.org/downloads/. Then open Cutline and connect DaVinci Resolve.
+            The app always opens the newest version of the Cutline site. Install it again only when a new version of Cutline Link comes out; it is part of this app.
           files: |
             out/Cutline-Mac.dmg
             out/Cutline-Windows-Setup.exe

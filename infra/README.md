@@ -1,7 +1,11 @@
 # Infrastructure
 
-Region `eu-north-1`. The AI planner calls Bedrock in `eu-central-1` through the global Claude
-inference profile (`var.bedrock_region`, `var.model_id`).
+Region `eu-north-1`. The AI calls Bedrock in `eu-central-1` through the global inference profiles of the two
+models people can pick, Claude Opus 5.6 and GPT-6.3 Astra (`var.bedrock_region`; `var.model_id` is the default).
+Both models must be enabled for the AWS account in Bedrock.
+
+Videos are edited and rendered in DaVinci Resolve on the person's own computer, not here (`docs/RESOLVE.md`).
+The deploy also publishes the helper for that computer at `/cutline-link.pyz` on the site.
 
 ## One-time bootstrap (a human with admin access)
 

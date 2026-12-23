@@ -1,5 +1,5 @@
-"""AI edit planner: the person's chosen model on Amazon Bedrock (GPT-6.3 Astra by default) picks the
-shots; code does the rest.
+"""AI edit planner: the person's chosen model on Amazon Bedrock (Claude Opus 5.6 by default) picks the
+shots; code does the rest, and DaVinci Resolve builds the video.
 
 The model sees the transcript (with word timings) and sampled frames of every clip, in the order the
 user filmed them, and returns shot choices. Everything it returns is re-validated by edl.normalize.

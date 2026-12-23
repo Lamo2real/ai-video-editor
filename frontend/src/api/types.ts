@@ -1,7 +1,17 @@
-// Mirrors docs/API.md. Change the contract first, then this file.
+// Mirrors docs/API.md and docs/RESOLVE.md. Change the contract first, then this file.
 
 export type ProjectStatus = "draft" | "processing" | "ready" | "failed";
-export type ProjectStage = "transcribing" | "planning" | "rendering" | "voiceover" | null;
+/** waiting: queued for the computer. checking: the AI looks at the finished video and may fix it once. */
+export type ProjectStage =
+  | "transcribing"
+  | "planning"
+  | "voiceover"
+  | "waiting"
+  | "building"
+  | "rendering"
+  | "uploading"
+  | "checking"
+  | null;
 
 export type Clip = {
   id: string;
@@ -71,7 +81,46 @@ export type Project = {
   brief?: string;
   /** A video whose look the edit copies. */
   reference?: Reference | null;
+  /** 0 to 100 within building, rendering or uploading. */
+  progress?: number | null;
+  /** Extra DaVinci Resolve steps the AI added. They run again on every rebuild. */
+  ops?: Op[];
+  /** The conversation with the AI about this video, newest last. */
+  messages?: Message[];
+  /** What Resolve could not do in the latest video, in plain words. */
+  warnings?: string[];
 };
+
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+export type Op =
+  | { do: "item"; shot: string; call: string; args: Json[] }
+  | { do: "graph"; shot: string; call: string; args: Json[] }
+  | { do: "timeline"; call: string; args: Json[] }
+  | { do: "project"; call: string; args: Json[] }
+  | {
+      do: "fusion";
+      shot: string;
+      tool: string;
+      inputs?: Record<string, number | string | [number, number]>;
+      keys?: Record<string, [number, number][]>;
+    };
+
+export type Message = { id: string; role: "user" | "assistant"; text: string; at: string; model: string | null };
+
+export type ComputerOs = "mac" | "windows" | "linux";
+
+export type ResolveConnection = {
+  /** offline: no word from the computer. needs_attention: the computer is there, Resolve is not ready (see problem). */
+  status: "not_connected" | "offline" | "needs_attention" | "connected";
+  machine: string | null;
+  os: ComputerOs | null;
+  resolveVersion: string | null;
+  problem: string | null;
+  connectedAt: string | null;
+  lastSeenAt: string | null;
+};
+export type PairCode = { code: string; expiresAt: string };
 
 export type Reference = {
   filename: string;
@@ -173,6 +222,9 @@ export interface Api {
   generate(id: string): Promise<Project>;
   saveEdl(id: string, edl: Edl): Promise<Project>;
   render(id: string): Promise<Project>;
+  /** Asks the AI for a change in plain words. */
+  prompt(id: string, text: string): Promise<Project>;
+  cancel(id: string): Promise<Project>;
   startVoiceover(id: string, contentType: string): Promise<{ uploadUrl: string }>;
   completeVoiceover(id: string): Promise<Project>;
   deleteVoiceover(id: string): Promise<Project>;
@@ -180,6 +232,9 @@ export interface Api {
   startReference(id: string, file: File): Promise<{ uploadUrl: string }>;
   completeReference(id: string, duration?: number): Promise<Project>;
   deleteReference(id: string): Promise<Project>;
+  getResolve(): Promise<ResolveConnection>;
+  pairResolve(): Promise<PairCode>;
+  disconnectResolve(): Promise<ResolveConnection>;
   listConnections(): Promise<Connection[]>;
   startConnection(platform: Platform): Promise<{ authorizeUrl: string }>;
   disconnect(platform: Platform): Promise<Connection[]>;

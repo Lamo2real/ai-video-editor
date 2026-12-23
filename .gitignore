@@ -47,6 +47,7 @@ terraform.rc
 build/
 node_modules/
 frontend/dist/
+*.pyz
 __pycache__/
 .pytest_cache/
 .ruff_cache/

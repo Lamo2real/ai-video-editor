@@ -12,15 +12,16 @@ class FakeTable:
     def __init__(self):
         self.items = {}
 
-    def get_item(self, Key):
+    def get_item(self, Key, **_):
         item = self.items.get((Key["pk"], Key["sk"]))
         return {"Item": item} if item else {}
 
     def put_item(self, Item, **_):
         self.items[(Item["pk"], Item["sk"])] = Item
 
-    def delete_item(self, Key):
-        self.items.pop((Key["pk"], Key["sk"]), None)
+    def delete_item(self, Key, **_):
+        old = self.items.pop((Key["pk"], Key["sk"]), None)
+        return {"Attributes": old} if old else {}
 
     def query(self, KeyConditionExpression, **_):
         pk = KeyConditionExpression.get_expression()["values"][1]
@@ -143,7 +144,10 @@ def test_owner_full_crud(env):
     assert call("PATCH", "/users/friend%40example.com", OWNER, {})[0] == 400
     status, row = call("PATCH", "/users/friend%40example.com", OWNER, {"enabled": False})
     assert status == 200 and row["status"] == "disabled" and ("signout", "sub-friend@example.com") in cog.calls
+    blocked = {"pk": "USER#sub-friend@example.com", "sk": "NOPAIR"}
+    assert env[0].get_item(Key=blocked).get("Item")
     assert call("PATCH", "/users/friend%40example.com", OWNER, {"enabled": True})[1]["status"] == "active"
+    assert not env[0].get_item(Key=blocked).get("Item")
     assert call("POST", "/users/friend%40example.com/invite", OWNER)[0] == 400  # already has an account
     assert call("DELETE", "/users/friend%40example.com", OWNER)[0] == 200
     assert "sub-friend@example.com" not in cog.users

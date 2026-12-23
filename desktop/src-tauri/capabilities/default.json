@@ -1,7 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The web app needs no native APIs.",
+  "description": "Only the Cutline site may use Cutline Link. Tauri treats the frontendDist site as local; remote.urls names the same site for builds that do not. Other sites opened in the window (Google, Meta and TikTok logins) get nothing.",
   "windows": ["main"],
-  "permissions": []
+  "local": true,
+  "remote": { "urls": ["https://d17onkfp56yix1.cloudfront.net"] },
+  "permissions": ["allow-link-pair", "allow-link-status"]
 }

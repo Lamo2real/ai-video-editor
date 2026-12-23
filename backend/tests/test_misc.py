@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from cutline import api, captions, pipeline, planner
+from cutline import api, pipeline, planner
 
 
 def test_parse_transcript_attaches_punctuation():
@@ -14,23 +14,6 @@ def test_parse_transcript_attaches_punctuation():
     words = pipeline.parse_transcript(data, "c1")
     assert [w["text"] for w in words] == ["Hello,", "world"]
     assert words[1]["start"] == 0.5 and words[0]["clipId"] == "c1"
-
-
-def test_ass_reveals_word_by_word_with_big_key_words():
-    caps = [{"start": 0.0, "end": 1.5, "position": "lower", "words": [
-        {"text": "it", "start": 0.0, "end": 0.2, "emphasis": False},
-        {"text": "changes", "start": 0.2, "end": 0.6, "emphasis": False},
-        {"text": "everything", "start": 0.6, "end": 1.2, "emphasis": True}]}]
-    ass = captions.build_ass(caps)
-    lines = [l for l in ass.splitlines() if l.startswith("Dialogue:")]
-    assert len(lines) == 3
-    assert "EVERYTHING" in lines[2] and "ExtraBold" in lines[2] and "EVERYTHING" not in lines[1]
-    assert lines[2].startswith("Dialogue: 0,0:00:00.60,0:00:01.50")
-
-
-def test_big_size_shrinks_long_words():
-    assert captions.big_size("MOOD") == captions.BIG_MAX
-    assert captions.big_size("PRODUCTIVITY") < captions.BIG_MAX
 
 
 def test_fallback_plan_respects_rules():

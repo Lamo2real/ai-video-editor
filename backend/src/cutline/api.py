@@ -10,7 +10,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from . import common as c
-from . import ai, platforms, social, store, users
+from . import ai, platforms, resolve_link, social, store, users
 from .edl import EdlError, normalize
 
 log = logging.getLogger()
@@ -21,6 +21,7 @@ AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wa
 MAX_CLIP_BYTES = 4 * 1024 ** 3
 MAX_CLIPS = 40
 MAX_BRIEF = 1500
+MAX_PROMPT = 2000
 MAX_REFERENCE_BYTES = 1024 ** 3
 
 
@@ -58,22 +59,33 @@ def _project(uid: str, pid: str) -> dict:
 STALE_SECONDS = 75 * 60
 
 
-def _not_busy(p: dict) -> None:
+def _not_busy(uid: str, p: dict) -> None:
     if p["status"] != "processing":
         return
-    # The pipeline times out after an hour; a project stuck longer than that is treated as failed.
+    # The pipeline times out after an hour; a project stuck longer than that is treated as failed. A job that
+    # waits for the person's computer may wait for days.
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(p["updatedAt"].replace("Z", "+00:00"))).total_seconds()
-    if age < STALE_SECONDS:
+    if age < STALE_SECONDS or resolve_link.is_open(uid, p):
         raise HttpError(409, "The video is still being made. Wait until it is finished.")
 
 
-def _start(uid: str, p: dict, mode: str, stage: str) -> dict:
-    p = store.update(uid, p["id"], status="processing", stage=stage, error=None)
-    c.sfn().start_execution(
-        stateMachineArn=c.STATE_MACHINE_ARN,
-        name=f"{p['id']}-{mode}-{c.new_id()}",
-        input=json.dumps({"userId": uid, "projectId": p["id"], "mode": mode}),
-    )
+def _needs_resolve(uid: str) -> None:
+    if not resolve_link.is_linked(uid):
+        raise HttpError(409, "Connect DaVinci Resolve first.")
+
+
+def _start(uid: str, p: dict, mode: str, stage: str, **fields) -> dict:
+    p = store.begin(uid, p, mode, stage, **fields)
+    try:
+        resolve_link.hurry(uid)
+        c.sfn().start_execution(
+            stateMachineArn=c.STATE_MACHINE_ARN,
+            name=f"{p['id']}-{mode}-{c.new_id()}",
+            input=json.dumps({"userId": uid, "projectId": p["id"], "mode": mode, "runId": p["runId"]}),
+        )
+    except Exception:
+        store.end_run(uid, p["id"], p["runId"], "Something went wrong. Please try again.")
+        raise
     return p
 
 
@@ -89,7 +101,12 @@ def create_project(uid, e):
 
 
 def get_project(uid, _e, pid):
-    return store.public(_project(uid, pid))
+    p = _project(uid, pid)
+    if p["status"] == "processing" and p.get("jobId"):
+        # A computer that went silent halfway: show the video as waiting again (or failed) instead of stuck.
+        resolve_link.is_open(uid, p)
+        p = _project(uid, pid)
+    return store.public(p)
 
 
 def patch_project(uid, e, pid):
@@ -112,14 +129,14 @@ def patch_project(uid, e, pid):
 
 
 def delete_project(uid, _e, pid):
-    _not_busy(_project(uid, pid))
+    _not_busy(uid, _project(uid, pid))
     store.delete(uid, pid)
     return {"ok": True}
 
 
 def add_clip(uid, e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     b = _body(e)
     ctype = str(b.get("contentType") or "")
     if not VIDEO_TYPES.match(ctype):
@@ -158,7 +175,7 @@ def complete_clip(uid, e, pid, cid):
 
 def order_clips(uid, e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     ids = _body(e).get("clipIds") or []
     by_id = {x["id"]: x for x in p["clips"]}
     if sorted(ids) != sorted(by_id):
@@ -170,7 +187,7 @@ def order_clips(uid, e, pid):
 
 def delete_clip(uid, _e, pid, cid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     clip = next((x for x in p["clips"] if x["id"] == cid), None)
     if clip:
         c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=clip["key"])
@@ -183,7 +200,7 @@ def delete_clip(uid, _e, pid, cid):
 def reference_upload(uid, e, pid):
     """A video the edit should look like. One per project; a new one replaces the old."""
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     b = _body(e)
     ctype = str(b.get("contentType") or "")
     if not VIDEO_TYPES.match(ctype):
@@ -200,7 +217,7 @@ def reference_upload(uid, e, pid):
 
 def reference_complete(uid, e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     pending = p.get("pendingReference")
     if not pending:
         raise HttpError(400, "Add the example video again.")
@@ -221,7 +238,7 @@ def reference_complete(uid, e, pid):
 
 def reference_delete(uid, _e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     if p.get("reference"):
         c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=p["reference"]["key"])
     return store.public(store.update(uid, pid, reference=None))
@@ -229,15 +246,16 @@ def reference_delete(uid, _e, pid):
 
 def generate(uid, _e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     if not any(x["status"] == "uploaded" for x in p["clips"]):
         raise HttpError(400, "Add at least one clip first.")
+    _needs_resolve(uid)
     return store.public(_start(uid, p, "generate", "transcribing"))
 
 
 def save_edl(uid, e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     durations = {x["id"]: x.get("duration") for x in p["clips"] if x["status"] == "uploaded"}
     try:
         edl = normalize(_body(e).get("edl"), durations)
@@ -250,15 +268,45 @@ def save_edl(uid, e, pid):
 
 def render_now(uid, _e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     if not p.get("edl"):
         raise HttpError(400, "Make the video first.")
-    return store.public(_start(uid, p, "render", "rendering"))
+    _needs_resolve(uid)
+    return store.public(_start(uid, p, "render", "waiting"))
+
+
+def prompt(uid, e, pid):
+    """Change the finished edit in plain words: the AI edits, DaVinci Resolve builds it again."""
+    p = _project(uid, pid)
+    _not_busy(uid, p)
+    text = str(_body(e).get("text") or "").strip()
+    if not text:
+        raise HttpError(400, "Type what you want to change.")
+    if len(text) > MAX_PROMPT:
+        raise HttpError(400, f"Keep the request under {MAX_PROMPT} characters.")
+    if not p.get("edl"):
+        raise HttpError(400, "Make the video first.")
+    _needs_resolve(uid)
+    return store.public(_start(uid, p, "prompt", "planning",
+                               messages=store.with_message(p, store.message("user", text))))
+
+
+def cancel(uid, _e, pid):
+    p = _project(uid, pid)
+    if p["status"] != "processing":
+        return store.public(p)
+    try:
+        done = store.end_run(uid, pid, p.get("runId"), cancelled=True)
+    except store.Replaced:  # it finished, or failed, a moment before
+        return store.public(_project(uid, pid))
+    resolve_link.cancel_job(uid, p.get("jobId"))
+    resolve_link.relax(uid)
+    return store.public(done)
 
 
 def voiceover_upload(uid, e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     ctype = str(_body(e).get("contentType") or "").split(";")[0].strip()
     if ctype not in AUDIO_TYPES:
         raise HttpError(400, "That recording format is not supported.")
@@ -269,21 +317,37 @@ def voiceover_upload(uid, e, pid):
 
 def voiceover_complete(uid, _e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     pending = p.get("pendingVoiceover")
     if not pending or not p.get("edl"):
         raise HttpError(400, "Record the voiceover first.")
+    _needs_resolve(uid)
     p = store.update(uid, pid, voiceover=pending, pendingVoiceover=None)
     return store.public(_start(uid, p, "voiceover", "voiceover"))
 
 
 def voiceover_delete(uid, _e, pid):
     p = _project(uid, pid)
-    _not_busy(p)
+    _not_busy(uid, p)
     p = store.update(uid, pid, voiceover=None)
-    if p.get("edl"):
-        p = _start(uid, p, "render", "rendering")
+    if p.get("edl") and resolve_link.is_linked(uid):
+        p = _start(uid, p, "render", "waiting")
     return store.public(p)
+
+
+def resolve_status(uid, _e):
+    return resolve_link.connection(uid)
+
+
+def resolve_pair(uid, _e):
+    try:
+        return resolve_link.start_pairing(uid)
+    except resolve_link.NotLinked:
+        raise HttpError(403, "This account is turned off.") from None
+
+
+def resolve_disconnect(uid, _e):
+    return resolve_link.disconnect(uid)
 
 
 def _origin() -> str:
@@ -443,13 +507,14 @@ def oauth_callback(event, platform):
 
 
 # The owner may work on someone else's videos by sending this header with their email. Only these
-# routes accept it: posting and connected accounts would act as that person on their social accounts.
+# routes accept it: posting and connected accounts would act as that person on their social accounts, and
+# pairing would connect or remove their computer.
 ACT_AS_HEADER = "x-cutline-as"
 ACT_AS_ALLOWED = {
     "list_projects", "create_project", "get_project", "patch_project", "delete_project", "add_clip", "order_clips",
     "complete_clip", "delete_clip", "generate", "save_edl", "render_now", "voiceover_upload",
     "voiceover_complete", "voiceover_delete", "reference_upload", "reference_complete", "reference_delete",
-    "stats", "insights",
+    "stats", "insights", "prompt", "cancel", "resolve_status",
 }
 
 
@@ -489,10 +554,15 @@ ROUTES = [
     ("POST", rf"/projects/{ID}/generate", generate),
     ("PUT", rf"/projects/{ID}/edl", save_edl),
     ("POST", rf"/projects/{ID}/render", render_now),
+    ("POST", rf"/projects/{ID}/prompt", prompt),
+    ("POST", rf"/projects/{ID}/cancel", cancel),
     ("POST", rf"/projects/{ID}/voiceover", voiceover_upload),
     ("POST", rf"/projects/{ID}/voiceover/complete", voiceover_complete),
     ("DELETE", rf"/projects/{ID}/voiceover", voiceover_delete),
     ("POST", rf"/projects/{ID}/publish", publish),
+    ("GET", r"/resolve", resolve_status),
+    ("POST", r"/resolve/pair", resolve_pair),
+    ("DELETE", r"/resolve", resolve_disconnect),
     ("GET", r"/connections", connections),
     ("POST", rf"/connections/{PLATFORM}/start", connect_start),
     ("DELETE", rf"/connections/{PLATFORM}", disconnect),
@@ -509,6 +579,30 @@ ROUTES = [
 ]
 
 
+LINK_JOB = {"progress": resolve_link.progress, "done": resolve_link.done, "failed": resolve_link.failed}
+
+
+def link_request(event, path: str) -> dict:
+    """Public routes for Cutline Link, the helper next to DaVinci Resolve. It signs in with its own token."""
+    if path == "/link/pair":
+        try:
+            return resolve_link.pair(_body(event))
+        except ValueError as err:
+            raise HttpError(400, str(err))
+    job = re.fullmatch(rf"/link/jobs/{ID}/(progress|done|failed)", path)
+    if path != "/link/next" and not job:
+        raise HttpError(404, "Not found.")
+    try:
+        uid, current = resolve_link.authenticate((event.get("headers") or {}).get("authorization"))
+        if job:
+            return LINK_JOB[job[2]](uid, current, job[1], _body(event))
+        return resolve_link.next_job(uid, current, _body(event))
+    except resolve_link.NotLinked:
+        raise HttpError(401, "This computer is not connected to Cutline any more. Connect it again in the app.")
+    except ValueError as err:
+        raise HttpError(400, str(err))
+
+
 def handler(event, _context):
     method = event["requestContext"]["http"]["method"]
     path = re.sub(r"^/api", "", event.get("rawPath", "")).rstrip("/") or "/"
@@ -516,6 +610,8 @@ def handler(event, _context):
     if cb and method == "GET":
         return oauth_callback(event, cb.group(1))
     try:
+        if path.startswith("/link/") and method == "POST":
+            return _resp(200, link_request(event, path))
         uid = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
         for m, pattern, fn in ROUTES:
             match = re.fullmatch(pattern, path)

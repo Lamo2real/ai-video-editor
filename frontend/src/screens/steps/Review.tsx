@@ -1,10 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import type { StepProps } from "../ProjectFlow";
-import type { Caption, Edl, Segment, SfxName, Transition } from "../../api/types";
+import type { Caption, Edl, Project, Segment, SfxName, Transition } from "../../api/types";
 import { useServices, errorMessage } from "../../services";
 import { Button, IconButton, Notice } from "../../components/ui";
-import { Icon } from "../../components/Icon";
+import { Icon, type IconName } from "../../components/Icon";
+import { AskAi } from "./AskAi";
 import { Progress } from "./Progress";
+import { followServer, sameEdl } from "../../lib/draft";
+import type { RunKind } from "../../lib/stages";
 import {
   MAX_SEGMENT, clampSegment, formatSeconds, hasZoom, moveItem, segmentLength, speedOf, totalDuration,
   validateEdl, withSpeed, withZoomStrength, zoomStrength,
@@ -36,6 +39,14 @@ const TRANSITIONS: { value: Transition; label: string }[] = [
 
 const TRANSITION_TAG: Record<Transition, string> = { cut: "", whip: "Whip", zoom: "Zoom through", dip: "Dip" };
 
+/**
+ * The finished video's address. The server signs a new one with every answer, so keep the first one for each
+ * render: a new address would make the player start over while the app asks for progress.
+ */
+export function useRenderUrl({ render }: Project): string {
+  return useMemo(() => render?.url ?? "", [render?.renderedAt]);
+}
+
 export function Player({ src, videoRef, muted }: { src: string; videoRef?: React.Ref<HTMLVideoElement>; muted?: boolean }) {
   return (
     <div className="player">
@@ -64,33 +75,56 @@ function Stepper({ label, value, step, min, max, onChange }: {
   );
 }
 
-export function Review({ project, setProject, goTo }: StepProps) {
+type Tab = "ask" | "shots" | "captions";
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: "ask", label: "Ask AI", icon: "chat" },
+  { id: "shots", label: "Shots", icon: "film" },
+  { id: "captions", label: "Captions", icon: "text" },
+];
+
+export function Review(props: StepProps) {
+  const { project, setProject, goTo, unrendered } = props;
   const { api } = useServices();
   const [draft, setDraft] = useState<Edl | null>(() => (project.edl ? structuredClone(project.edl) : null));
-  const [tab, setTab] = useState<"shots" | "captions">("shots");
+  // The server's edit that the draft started from, and a count that remounts the caption boxes when it is replaced.
+  const [base, setBase] = useState<Edl | null>(project.edl);
+  const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<Tab>("ask");
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<RunKind | undefined>();
   const video = useRef<HTMLVideoElement>(null);
+  const url = useRenderUrl(project);
+
+  // The AI or another device changed the edit: follow it, unless there are unsaved hand edits.
+  if (base !== project.edl) {
+    if (!sameEdl(base, project.edl)) {
+      const next = followServer(draft, base, project.edl);
+      if (next !== draft) {
+        setDraft(next);
+        setVersion((v) => v + 1);
+      }
+    }
+    setBase(project.edl);
+  }
 
   const clips = useMemo(() => new Map(project.clips.map((c) => [c.id, c])), [project.clips]);
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(project.edl);
+  const dirty = draft !== null && !sameEdl(draft, project.edl);
   const problems = draft ? validateEdl(draft, new Set(clips.keys())) : [];
   const processing = project.status === "processing";
 
-  if (processing) {
-    return (
-      <div className="step-panel">
-        <div className="step-intro"><h2>Updating your video</h2><p>Your changes are being put together.</p></div>
-        <Progress project={project} />
-      </div>
-    );
-  }
   if (!draft || !project.render) {
     return (
       <div className="step-panel">
-        <Notice tone="info">Make your video first, then you can check and change it here.</Notice>
-        <Button variant="primary" size="lg" onClick={() => goTo(2)}>Go to Make video</Button>
+        {processing ? (
+          <Progress {...props} />
+        ) : (
+          <>
+            <Notice tone="info">Make your video first, then you can check and change it here.</Notice>
+            <Button variant="primary" size="lg" onClick={() => goTo("make")}>Go to Make video</Button>
+          </>
+        )}
       </div>
     );
   }
@@ -115,13 +149,29 @@ export function Review({ project, setProject, goTo }: StepProps) {
     return at;
   });
 
-  async function save() {
-    if (!draft) return;
+  /** Saves the hand edits without making the video again. */
+  async function saveDraft() {
+    const sent = draft!;
+    const saved = await api.saveEdl(project.id, sent);
+    // The server may have re-timed the captions: what was sent now counts as the starting point.
+    setBase(sent);
+    setProject(saved);
+    return saved;
+  }
+
+  function dropDraft() {
+    setDraft(structuredClone(project.edl));
+    setVersion((v) => v + 1);
+  }
+
+  async function update() {
     setBusy(true);
     setError(null);
     try {
-      await api.saveEdl(project.id, draft);
-      setProject(await api.render(project.id));
+      if (dirty) await saveDraft();
+      const p = await api.render(project.id);
+      setKind("render");
+      setProject(p);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -132,14 +182,14 @@ export function Review({ project, setProject, goTo }: StepProps) {
   return (
     <div className="review">
       <div className="review-player">
-        <Player src={project.render.url} videoRef={video} />
+        <Player src={url} videoRef={video} />
         <p className="muted center">{formatSeconds(totalDuration(draft))} long, {draft.segments.length} shots</p>
       </div>
 
       <div className="review-editor">
         <div className="step-intro">
           <h2>Check your video</h2>
-          <p>Happy with it? Go to the next step. Want a change? Tap a shot or a caption.</p>
+          <p>Happy with it? Go to the next step. Want a change? Ask the AI, or tap a shot or a caption.</p>
           <p className="muted small edited-by">
             {project.planModel ? `Edited by ${project.planModel}` : "Edited by Cutline's built-in editor"}
             {project.userEdited ? ", then changed by you" : ""}
@@ -147,17 +197,44 @@ export function Review({ project, setProject, goTo }: StepProps) {
         </div>
 
         <div className="segmented" role="tablist" aria-label="What to change">
-          <button role="tab" aria-selected={tab === "shots"} onClick={() => setTab("shots")}>
-            <Icon name="film" size={18} /> Shots
-          </button>
-          <button role="tab" aria-selected={tab === "captions"} onClick={() => setTab("captions")}>
-            <Icon name="text" size={18} /> Captions
-          </button>
+          {TABS.map((x, i) => (
+            <button
+              key={x.id}
+              id={`tab-${x.id}`}
+              role="tab"
+              aria-selected={tab === x.id}
+              aria-controls="review-tab"
+              tabIndex={tab === x.id ? 0 : -1}
+              onClick={() => setTab(x.id)}
+              onKeyDown={(e) => {
+                const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                if (!step) return;
+                const next = TABS[(i + step + TABS.length) % TABS.length].id;
+                setTab(next);
+                document.getElementById(`tab-${next}`)?.focus();
+              }}
+            >
+              <Icon name={x.icon} size={18} /> {x.label}
+            </button>
+          ))}
         </div>
 
         {error && <Notice>{error}</Notice>}
 
-        {tab === "shots" ? (
+        <div id="review-tab" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === "ask" ? (
+          <AskAi
+            {...props}
+            kind={kind}
+            dirty={dirty}
+            canSave={problems.length === 0}
+            saveDraft={saveDraft}
+            dropDraft={dropDraft}
+            onSent={() => setKind("prompt")}
+          />
+        ) : processing ? (
+          <Progress {...props} kind={kind} />
+        ) : tab === "shots" ? (
           <ol className="shot-list">
             {draft.segments.map((s, i) => {
               const clip = clips.get(s.clipId);
@@ -252,26 +329,30 @@ export function Review({ project, setProject, goTo }: StepProps) {
             })}
           </ol>
         ) : (
-          <CaptionEditor captions={draft.captions} onChange={updateCaption} onSeek={(t) => video.current && (video.current.currentTime = t)} />
+          <CaptionEditor key={version} captions={draft.captions} onChange={updateCaption} onSeek={(t) => video.current && (video.current.currentTime = t)} />
         )}
+        </div>
 
         {problems.some((p) => !p.segmentId) && <Notice>{problems.find((p) => !p.segmentId)!.message}</Notice>}
 
-        <div className="step-actions sticky">
-          {dirty ? (
-            <>
-              <Button variant="primary" size="lg" busy={busy} disabled={problems.length > 0} onClick={save}>
-                Save and update video
-              </Button>
-              <Button variant="ghost" onClick={() => setDraft(structuredClone(project.edl))}>Undo my changes</Button>
-            </>
-          ) : (
-            <>
-              <Button variant="primary" size="lg" onClick={() => goTo(4)}>Next: add a voiceover</Button>
-              <Button variant="ghost" onClick={() => goTo(5)}>Skip, it is finished</Button>
-            </>
-          )}
-        </div>
+        {!processing && (
+          <div className={`step-actions ${tab === "ask" ? "" : "sticky"}`}>
+            {dirty || unrendered ? (
+              <>
+                <Button variant="primary" size="lg" busy={busy} disabled={problems.length > 0} onClick={update}>
+                  {dirty ? "Save and update video" : "Update video"}
+                </Button>
+                {dirty && <Button variant="ghost" onClick={dropDraft}>Undo my changes</Button>}
+                {!dirty && <span className="muted small">Your changes are saved, but not in the video yet.</span>}
+              </>
+            ) : (
+              <>
+                <Button variant="primary" size="lg" onClick={() => goTo("voiceover")}>Next: add a voiceover</Button>
+                <Button variant="ghost" onClick={() => goTo("done")}>Skip, it is finished</Button>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
