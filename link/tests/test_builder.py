@@ -1,3 +1,6 @@
+import array
+import wave
+
 import pytest
 from fake_resolve import Media, Project, Resolve
 from helpers import job, segment, wav, word
@@ -53,6 +56,28 @@ def test_sound_voiceover_and_effects(tmp_path):
     assert effects == [(0, 10, "whoosh.wav"), (23, 0, "riser.wav"), (50, 0, "whoosh.wav"), (111, 0, "pop.wav")]
     assert max(n for k, n in tracks if k == "audio") == 4
     assert all(i.start + i.duration <= 108000 + out["frames"] for t in tracks.values() for i in t)
+
+
+def test_effects_follow_their_volume(tmp_path):
+    def loudest(gain):
+        data = job([segment(1, sfx="pop")])
+        data["edl"]["audio"] = {"sfxGain": gain}
+        b, _ = build(Resolve(), data, tmp_path)
+        items = b.timeline.tracks.get(("audio", 3))
+        if not items:
+            return 0
+        with wave.open(items[0].media.path, "rb") as f:
+            return max(abs(v) for v in array.array("h", f.readframes(f.getnframes())))
+    usual = loudest(0.7)
+    assert loudest(0) == 0 and loudest(0.35) == pytest.approx(usual / 2, abs=2) and loudest(1.4) > usual
+
+
+def test_super_scale_does_not_outlive_its_op(tmp_path):
+    resolve, op = Resolve(), {"do": "project", "call": "SetSetting", "args": ["superScale", 2]}
+    b, _ = build(resolve, job([segment(1)], ops=[op]), tmp_path)
+    assert b.project.settings["superScale"] == 2
+    b, _ = build(resolve, job([segment(1)]), tmp_path)
+    assert b.project.settings["superScale"] == 1
 
 
 def test_timelapse_with_and_without_speed(tmp_path):

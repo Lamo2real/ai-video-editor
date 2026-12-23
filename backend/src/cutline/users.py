@@ -242,8 +242,12 @@ def set_enabled(email: str, enabled: bool) -> dict:
         raise LookupError("That person has not signed up yet.")
     if enabled:
         _cognito().admin_enable_user(UserPoolId=_pool(), Username=account["username"])
+        if account.get("sub"):
+            resolve_link.unblock(account["sub"])
     else:
         _cognito().admin_disable_user(UserPoolId=_pool(), Username=account["username"])
+        if account.get("sub"):
+            resolve_link.block(account["sub"])  # their computer has its own token, so signing out is not enough
         _cognito().admin_user_global_sign_out(UserPoolId=_pool(), Username=account["username"])
     return get_user(email)
 
@@ -279,3 +283,4 @@ def remove(email: str) -> None:
         _cognito().admin_delete_user(UserPoolId=_pool(), Username=account["username"])
         if account.get("sub"):
             _delete_data(account["sub"])
+            resolve_link.block(account["sub"])  # their sign-in still works for up to an hour

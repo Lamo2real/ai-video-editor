@@ -167,6 +167,8 @@ def test_cloud_addresses_and_errors(cloud, tmp_path):
         with pytest.raises(CloudError):
             check_url(bad)
     assert check_url("https://a.b/c") and check_url("http://localhost:1/")
+    with pytest.raises(CloudError):  # the real site has no business with this computer's own addresses
+        Cloud("https://example.com").download("http://127.0.0.1:8080/x", tmp_path / "x")
     with pytest.raises(Offline):
         Cloud("http://127.0.0.1:9").post("next", {})
     cloud.files["/half"] = b"x" * 10
@@ -250,3 +252,19 @@ def test_bundled_sounds_and_fonts(tmp_path):
     from cutline_link.builder import _wav_frames
     assert [_wav_frames(config.asset(f"{n}.wav")) for n in ("whoosh", "pop", "riser")] == [18, 6, 33]
     assert config.asset("fonts/Montserrat-Bold.ttf").stat().st_size > 100000
+
+
+def test_a_running_helper_takes_over_a_new_connection(cloud, home):
+    config.save(cloud.url, "old-token")
+    answer, tokens = cloud.answer, []
+
+    def pairs_meanwhile(path, body, auth):
+        tokens.append(auth)
+        if auth == "Bearer old-token":  # `pair` was run in another window
+            config.save(cloud.url, "secret-token")
+        elif tokens.count(auth) == 2:
+            cloud.token = "gone"  # disconnected for real: now it stops
+        return answer(path, body, auth)
+    cloud.answer = pairs_meanwhile
+    assert cli.run(app(Resolve()), pause=0.01) == cli.NOT_PAIRED
+    assert tokens == ["Bearer old-token", "Bearer secret-token", "Bearer secret-token"] and config.load() is None

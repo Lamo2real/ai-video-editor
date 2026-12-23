@@ -75,6 +75,11 @@ class Cloud:
         self.pause = pause  # seconds before the first retry; doubles each time
         self.opener = _opener()
 
+    def _check_file(self, url: object) -> None:
+        """Files never come from this computer itself, except in development."""
+        if urlsplit(check_url(url)).hostname in LOCAL and urlsplit(self.server).hostname not in LOCAL:
+            raise CloudError("The address must start with https://.")
+
     def _retry(self, attempt, tries: int):
         for i in range(tries):
             try:
@@ -120,7 +125,7 @@ class Cloud:
 
     def download(self, url: str, target: Path, on_bytes=_nothing, tries: int = 4) -> None:
         """To a temporary name first, so a half file is never taken for a whole one."""
-        check_url(url)
+        self._check_file(url)
         temp = target.with_name(target.name + ".part")
 
         def attempt():
@@ -148,7 +153,7 @@ class Cloud:
                 temp.unlink()
 
     def upload(self, url: str, content_type: str, source: Path, on_bytes=_nothing, tries: int = 4) -> None:
-        check_url(url)
+        self._check_file(url)
         size = source.stat().st_size
 
         def attempt():

@@ -188,6 +188,7 @@ _FIXED_INPUTS = {"width", "height", "depth", "useframeformatsettings", "globalin
 _CHOICE = re.compile(r"[A-Za-z][A-Za-z0-9 _+-]{0,59}")
 _CHOICE_INPUTS = {"Font", "Style", "Filter", "ApplyMode", "Operator", "Type"}
 _HEAVY = re.compile(r"blursize|passes|iteration|samples|quality|copies", re.I)
+_SIZES = re.compile(r"size|amount|length|radius", re.I)  # slow, or too big for the memory, when extreme
 
 
 def _input_name(name) -> None:
@@ -197,7 +198,9 @@ def _input_name(name) -> None:
 
 
 def _amount(name: str):
-    return _number(0, 200) if _HEAVY.search(name) else _number(-MAX_NUMBER, MAX_NUMBER)
+    if _HEAVY.search(name):
+        return _number(0, 200)
+    return _number(-50, 50) if _SIZES.search(name) else _number(-MAX_NUMBER, MAX_NUMBER)
 
 
 def _input_value(name: str, v) -> None:

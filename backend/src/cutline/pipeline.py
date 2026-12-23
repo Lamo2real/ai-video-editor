@@ -379,7 +379,7 @@ def dispatch(event: dict) -> dict:
     resolve_link.add_job(uid, {
         "id": job_id, "projectId": pid, "runId": event.get("runId"), "title": p["title"],
         "edl": edl, "ops": ops.clean(p.get("ops")), "clips": clips, "voiceoverKey": voiceover,
-        "uploadKey": f"{prefix}/uploads/{job_id}.mp4", "corrected": bool(event.get("again")),
+        "uploadKey": f"uploads/{uid}/{pid}/{job_id}.mp4", "corrected": bool(event.get("again")),
     })
     resolve_link.hurry(uid)
     return {**event, "jobId": job_id}
@@ -399,6 +399,14 @@ def _warnings(result: dict, saved_ops: list[dict], segments: list[dict]) -> list
         out.append(f"{op.get('call') or op.get('tool')}{where} did not work: "
                    f"{r.get('error') or 'DaVinci Resolve gave no reason.'}")
     return list(dict.fromkeys(out))[:MAX_WARNINGS]
+
+
+def _discard(*keys: str) -> None:
+    for key in keys:
+        try:
+            c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=key)
+        except Exception:  # noqa: BLE001
+            log.warning("could not delete %s", key)
 
 
 def finish(event: dict) -> dict:
@@ -441,13 +449,15 @@ def finish(event: dict) -> dict:
     finally:
         shutil.rmtree(wd, ignore_errors=True)
     warnings = _warnings(job.get("result") or {}, saved_ops, edl["segments"])
-    p = _save(event, render=render, warnings=warnings)
+    try:
+        p = _save(event, render=render, warnings=warnings)
+    except store.Replaced:
+        # Cancelled, or the whole project was deleted, while the file was made: nothing points at it.
+        _discard(key, poster_key, f"{prefix}/renders/{version}-sheet.jpg", job["uploadKey"])
+        raise
     # This video and its edit are good from here on: what comes next goes back to them when it fails.
     store.keep_for_undo(uid, p, event.get("runId"))
-    try:
-        c.s3().delete_object(Bucket=c.MEDIA_BUCKET, Key=job["uploadKey"])
-    except Exception:  # noqa: BLE001
-        log.warning("could not delete %s", job["uploadKey"])
+    _discard(job["uploadKey"])
 
     turn = None
     if p.get("runMode") in ("generate", "prompt") and not job.get("corrected") and sheet:

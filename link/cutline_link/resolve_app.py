@@ -61,7 +61,9 @@ def find_install() -> tuple[Path, Path, Path] | None:
 
 def is_running() -> bool:
     if sys.platform == "win32":
-        command = ["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"]
+        # The full address: Windows would also run a tasklist.exe from the folder the helper was started in.
+        command = [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tasklist.exe"),
+                   "/FI", "IMAGENAME eq Resolve.exe", "/NH"]
     else:
         command = ["pgrep", "-x", "Resolve" if sys.platform == "darwin" else "resolve"]
     if not shutil.which(command[0]):
@@ -98,7 +100,7 @@ class Connector:
         os.environ.setdefault("RESOLVE_SCRIPT_LIB", str(library))
         os.environ.setdefault("RESOLVE_SCRIPT_API", str(modules.parent))
         try:
-            probe = subprocess.run([sys.executable, "-c", _PROBE, str(library)], capture_output=True, timeout=60,
+            probe = subprocess.run([sys.executable, "-I", "-c", _PROBE, str(library)], capture_output=True, timeout=60,
                                    stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired):
             raise LinkError(BAD_PYTHON) from None

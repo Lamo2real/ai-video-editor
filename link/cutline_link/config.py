@@ -1,6 +1,7 @@
 """Where Cutline Link keeps its token, downloads and log on this computer."""
 from __future__ import annotations
 
+import array
 import json
 import os
 import pkgutil
@@ -8,12 +9,14 @@ import re
 import shutil
 import sys
 import time
+import wave
 from pathlib import Path
 
 from .errors import LinkError
 
 DEFAULT_SERVER = "https://d17onkfp56yix1.cloudfront.net"
 NAME = "Cutline Link"
+BUNDLED_GAIN = 0.7  # the sound effects were recorded at the usual level
 CACHE_DAYS = 30
 CACHE_BYTES = 40 * 1024 ** 3
 FONTS = ("Montserrat-Bold.ttf", "Montserrat-ExtraBold.ttf")
@@ -159,6 +162,29 @@ def asset(name: str) -> Path:
     if not path.is_file() or path.read_bytes() != data:
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(data)
+    return path
+
+
+def effect(name: str, gain: float) -> Path:
+    """A bundled sound effect at a level. Each level has its own file, because Resolve keeps using the file it
+    imported first."""
+    source, gain = asset(f"{name}.wav"), gain / BUNDLED_GAIN
+    if abs(gain - 1) < 0.001:
+        return source
+    path = source.with_name(f"{name}-{round(gain * 1000)}.wav")
+    if not path.is_file():
+        with wave.open(str(source), "rb") as f:
+            params, data = f.getparams(), array.array("h", f.readframes(f.getnframes()))
+        if sys.byteorder == "big":
+            data.byteswap()
+        data = array.array("h", (max(-32768, min(32767, round(v * gain))) for v in data))
+        if sys.byteorder == "big":
+            data.byteswap()
+        temp = path.with_name(path.name + ".part")
+        with wave.open(str(temp), "wb") as f:
+            f.setparams(params)
+            f.writeframes(data.tobytes())
+        os.replace(temp, path)
     return path
 
 

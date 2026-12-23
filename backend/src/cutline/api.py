@@ -340,7 +340,10 @@ def resolve_status(uid, _e):
 
 
 def resolve_pair(uid, _e):
-    return resolve_link.start_pairing(uid)
+    try:
+        return resolve_link.start_pairing(uid)
+    except resolve_link.NotLinked:
+        raise HttpError(403, "This account is turned off.") from None
 
 
 def resolve_disconnect(uid, _e):

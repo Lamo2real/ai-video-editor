@@ -163,7 +163,7 @@ def test_pair_make_prompt_and_disconnect(w, helper, tmp_path):
     assert w.project(pid)["ops"][0]["call"] == "Stabilize" and not w.answers
     assert second["messages"][-1]["text"] == "Steadier and shorter."
     assert second["render"]["url"] != first["render"]["url"]
-    assert not w.site.refused and not [k for k in w.s3.files if "/uploads/" in k]
+    assert not w.site.refused and not [k for k in w.s3.files if k.startswith("uploads/")]
 
     # Disconnected in the app: the helper's token is worth nothing any more.
     assert w.app("DELETE", "/resolve")[1]["status"] == "not_connected"

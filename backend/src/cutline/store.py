@@ -41,7 +41,8 @@ def create(user_id: str, title: str) -> dict:
 
 
 def get(user_id: str, project_id: str) -> dict | None:
-    res = c.table().get_item(Key=_key(user_id, project_id))
+    # Strongly consistent: the queue and the pipeline act on what was saved a moment before.
+    res = c.table().get_item(Key=_key(user_id, project_id), ConsistentRead=True)
     return c.from_ddb(res["Item"]) if "Item" in res else None
 
 
@@ -125,8 +126,8 @@ def end_run(user_id: str, project_id: str, run: str | None, error: str | None = 
               "stage": None, "progress": None, "error": error, "runId": None, "jobId": None}
     # A first video whose build failed keeps its new edit, so "Make the video" can try it again.
     if p.get("render") or cancelled or p.get("runMode") != "generate":
-        undo = c.table().get_item(Key=_undo_key(user_id, project_id)).get("Item") or {}
-        if undo.get("runId") == run:
+        undo = c.table().get_item(Key=_undo_key(user_id, project_id), ConsistentRead=True).get("Item")
+        if undo and undo.get("runId") == run:
             fields |= json.loads(undo["data"])
     return update_run(user_id, project_id, run, **fields)
 

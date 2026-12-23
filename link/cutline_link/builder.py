@@ -81,6 +81,8 @@ def open_project(resolve, title: str, project_id: str):
         if _number(project.GetSetting(key)) != float(value):
             raise LinkError(f'DaVinci Resolve did not accept the video size or frame rate for the project '
                             f'"{project.GetName()}". Delete that project in Resolve, then try again.')
+    # The one project setting an op may change. The project is reused, so an op that is gone must not live on.
+    project.SetSetting("superScale", 1)
     if not manager.SaveProject():
         raise LinkError("DaVinci Resolve could not save the project for this video. "
                         "Check that the disk is not full, then try again.")
@@ -274,12 +276,15 @@ class Builder:
 
     def _place_effects(self) -> None:
         """Each sound's peak lands on its shot's first frame. Overlapping sounds go on separate tracks."""
+        gain = (self.job["edl"].get("audio") or {}).get("sfxGain", config.BUNDLED_GAIN)
+        if gain <= 0:
+            return
         busy: list[int] = []  # the end frame of the last sound on tracks 3, 4, ...
         for i, shot in enumerate(self.shots):
             name = shot["seg"].get("sfx")
             if name not in SFX_PEAK:
                 continue
-            path = config.asset(f"{name}.wav")
+            path = config.effect(name, gain)
             record = shot["start"] - round(SFX_PEAK[name] * look.FPS)
             skip = max(0, -record)  # the first shot: the sound is already running when the video starts
             record = max(0, record)

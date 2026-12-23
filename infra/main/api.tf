@@ -45,6 +45,12 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = 50
     throttling_rate_limit  = 20
   }
+  # Anyone can call this route, so it has its own limit: a flood here can't slow the app down.
+  route_settings {
+    route_key              = aws_apigatewayv2_route.link.route_key
+    throttling_burst_limit = 100
+    throttling_rate_limit  = 50
+  }
 }
 
 resource "aws_lambda_permission" "apigw" {

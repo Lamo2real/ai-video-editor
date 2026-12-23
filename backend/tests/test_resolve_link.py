@@ -202,6 +202,22 @@ def test_removing_a_person_removes_their_computer_and_jobs(w, media):
     assert w.db.items == {} and w.link("next", {}, token)[0] == 401
 
 
+def test_an_account_that_is_turned_off_loses_its_computer_and_cannot_pair(w):
+    token, code = w.pair(), w.app("POST", "/resolve/pair")[1]["code"]
+    resolve_link.block(UID)
+    assert w.link("next", {}, token)[0] == 401
+    assert w.link("pair", {"code": code, "os": "mac"})[0] == 400
+    assert w.app("POST", "/resolve/pair")[0] == 403  # their sign-in still works for a while
+    resolve_link.unblock(UID)
+    assert w.link("next", {}, w.pair())[0] == 200
+
+
+def test_disconnecting_also_ends_the_code(w):
+    code = w.app("POST", "/resolve/pair")[1]["code"]
+    w.app("DELETE", "/resolve")
+    assert w.link("pair", {"code": code, "os": "mac"})[0] == 400
+
+
 def test_owner_may_prompt_and_look_for_others_but_not_pair(w, media):
     def as_owner(method, path, body=None):
         return w.app(method, path, body, act_as="friend@example.com", sub="owner-sub", email=OWNER)
@@ -418,6 +434,13 @@ def test_a_repeated_done_starts_one_check_even_after_an_outage(w, media):
     assert len(w.sfn.started) == 1 and w.sfn.started[0]["mode"] == "finish"
 
 
+def test_work_from_before_run_ids_can_be_cancelled(w, media):
+    pid = make_project(w)
+    store.update(UID, pid, status="processing", stage="rendering")
+    status, p = w.app("POST", f"/projects/{pid}/cancel")
+    assert status == 200 and p["status"] == "ready"
+
+
 def test_a_failed_job_keeps_the_good_video_and_hand_edits(w, media):
     token = w.pair()
     mine = edl_for((0, 1), (4, 5))
@@ -464,7 +487,7 @@ def test_generate_to_ready(w, media, monkeypatch):
     p = w.app("GET", f"/projects/{pid}")[1]
     assert p["status"] == "ready" and p["stage"] is None and p["error"] is None and p["render"]["duration"] == 3
     assert p["warnings"] == ["A timelapse plays at normal speed."] and p["messages"] == []
-    assert not [k for k in w.s3.files if "/uploads/" in k]
+    assert not [k for k in w.s3.files if k.startswith("uploads/")]
     review = w.asked[-1]
     assert any(part[0] == "jpeg" for part in review[2]) and "A timelapse plays" in repr(review[2])
     assert not w.sfn.started
@@ -554,6 +577,23 @@ def test_a_video_of_the_wrong_length_or_a_broken_one_is_refused(w, media, monkey
     queue_render(w, pid)
     finish_job(w, token, w.next(token)["job"])
     assert "damaged" in w.project(pid)["error"] and w.project(pid)["render"]["key"] == "old.mp4"
+
+
+def test_a_project_deleted_while_its_video_is_finished_leaves_no_files(w, media, monkeypatch):
+    token = w.pair()
+    pid = queue_render(w)
+    job, make = w.next(token)["job"], ffmpeg.master
+
+    def slow(*args):
+        w.app("POST", f"/projects/{pid}/cancel")
+        assert w.app("DELETE", f"/projects/{pid}")[0] == 200
+        make(*args)
+    monkeypatch.setattr(ffmpeg, "master", slow)
+    try:
+        finish_job(w, token, job)
+    except Exception:  # noqa: BLE001 - the project is gone, so its failure can't be noted either
+        pass
+    assert not w.s3.files
 
 
 # ---- prompts that fail ---------------------------------------------------------------------------

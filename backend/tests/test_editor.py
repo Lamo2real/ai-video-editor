@@ -118,6 +118,12 @@ def test_steps_of_a_removed_shot_go_with_it(model, m):
     assert t.ops == [] and len(t.edl["segments"]) == 1
 
 
+def test_new_words_stay_inside_their_shot(model, m):
+    m["edl"]["segments"][0]["out"] = 1.4  # in the middle of the last word
+    t = change(model, m, {"captionChanges": [{"caption": 0, "text": "one two three four five six seven eight"}]})
+    assert " ".join(texts(t.edl)) == "one two three four five six seven eight"
+
+
 # ---- bad answers ---------------------------------------------------------------------------------
 
 BAD = [

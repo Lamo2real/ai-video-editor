@@ -37,6 +37,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "media" {
     abort_incomplete_multipart_upload { days_after_initiation = 2 }
   }
   rule {
+    # Raw videos from DaVinci Resolve. They are deleted once checked; this catches the ones nobody waits for.
+    id     = "expire-raw-uploads"
+    status = "Enabled"
+    filter { prefix = "uploads/" }
+    expiration { days = 2 }
+  }
+  rule {
     id     = "old-renders-to-ia"
     status = "Enabled"
     filter { prefix = "users/" }

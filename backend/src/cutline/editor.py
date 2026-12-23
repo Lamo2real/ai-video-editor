@@ -303,8 +303,19 @@ def _key(word: str) -> str:
     return re.sub(r"[^\w'-]", "", str(word)).lower()
 
 
-def _rewrite(words: list[dict], text: str) -> list[dict]:
+def _within_shot(word: dict, segments: list[dict]) -> dict:
+    """The word, ending no later than its shot: what is spread past the cut would not be shown."""
+    if "srcStart" not in word:
+        return word
+    ends = [s["out"] for s in segments
+            if s["clipId"] == word.get("clipId") and s["in"] <= word["srcStart"] < s["out"]]
+    cut = word["srcEnd"] - max(ends) if ends else 0
+    return {**word, "srcEnd": max(ends), "end": max(word["start"], word["end"] - cut)} if cut > 0 else word
+
+
+def _rewrite(words: list[dict], text: str, segments: list[dict]) -> list[dict]:
     """New words over the moments of the old ones, so they still appear as they are spoken."""
+    words = [_within_shot(w, segments) for w in words]
     new = text.split()
     out, big = [], {_key(w["text"]) for w in words if w["emphasis"]}
     for i, w in enumerate(new):
@@ -377,7 +388,7 @@ def _captions(changes: list, captions: list[dict], segments: list[dict], names: 
                 caps[i] = None
                 continue
             if ch.get("text") is not None:
-                caps[i]["words"] = _rewrite(caps[i]["words"], ch["text"])
+                caps[i]["words"] = _rewrite(caps[i]["words"], ch["text"], segments)
             if ch.get("position"):
                 caps[i]["position"] = ch["position"]
             if emphasis is not None:

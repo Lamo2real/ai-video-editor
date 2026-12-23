@@ -60,7 +60,7 @@ def pair(code: str, server: str) -> int:
     return 0
 
 
-def run(app=None) -> int:
+def run(app=None, pause: float = 1.0) -> int:
     link = config.load()
     if not link:
         return fail("This computer is not connected to Cutline. Get a code in Cutline and use it to connect.",
@@ -72,11 +72,19 @@ def run(app=None) -> int:
     log = logging.getLogger("cutline")
     log.info("Cutline Link %s started (Python %s)", __version__, platform.python_version())
     try:
-        Worker(Cloud(link["server"], link["token"]), app or ResolveApp()).run()
-    except Unauthorized:
-        config.forget(link["token"])
-        log.info("This computer was disconnected in Cutline")
-        return fail("This computer was disconnected in Cutline. Get a new code to connect it again.", NOT_PAIRED)
+        while True:
+            try:
+                Worker(Cloud(link["server"], link["token"], pause), app or ResolveApp()).run()
+                break
+            except Unauthorized:
+                old, link = link, config.load()
+                if link and link["token"] != old["token"]:
+                    log.info("This computer was connected again")  # `pair` ran while this one was working
+                    continue
+                config.forget(old["token"])
+                log.info("This computer was disconnected in Cutline")
+                return fail("This computer was disconnected in Cutline. Get a new code to connect it again.",
+                            NOT_PAIRED)
     except KeyboardInterrupt:
         pass
     finally:
@@ -110,7 +118,11 @@ def main(argv=None) -> int:
     try:
         if args.command == "pair":
             code = pair(args.code, args.server)
-            return code if code or args.no_run else run()
+            if code or args.no_run:
+                return code
+            code = run()
+            # The helper that is already running takes over the new connection by itself.
+            return 0 if code == ALREADY_RUNNING else code
         if args.command == "run":
             return run()
         if args.command == "status":

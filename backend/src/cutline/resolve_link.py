@@ -7,6 +7,7 @@ Everything lives in the one DynamoDB table:
 - LINK#<sha256> / LINK      token hash -> account. Only valid while RESOLVE holds the same hash
 - PAIR#<sha256> / PAIR      pairing code hash -> account, 10 minutes, one use
 - USER#<uid> / PAIRING      the hash of the account's current code, so a new code replaces the old one
+- USER#<uid> / NOPAIR       the account was turned off or removed: no pairing while its sign-in still works
 - USER#<uid> / JOB#<id>     one video to build
 
 Codes and jobs change hands with conditional writes, so two requests can never both win.
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 
 CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_SECONDS = 600
+BLOCK_SECONDS = 2 * 3600       # longer than a sign-in lasts after an account is turned off (60 minutes)
 OFFLINE_SECONDS = 45
 LEASE_SECONDS = 180
 MAX_LOSSES = 3
@@ -66,6 +68,10 @@ def _pair_key(digest: str) -> dict:
 
 def _pairing_key(uid: str) -> dict:
     return {"pk": f"USER#{uid}", "sk": "PAIRING"}
+
+
+def _block_key(uid: str) -> dict:
+    return {"pk": f"USER#{uid}", "sk": "NOPAIR"}
 
 
 def _job_key(uid: str, job_id: str) -> dict:
@@ -107,12 +113,34 @@ def _text(v, limit: int = 200) -> str | None:
 
 # ---- pairing -------------------------------------------------------------------------------------
 
-def start_pairing(uid: str) -> dict:
-    code = "".join(secrets.choice(CODE_CHARS) for _ in range(8))
-    digest, expires = _hash(code), int(time.time()) + CODE_SECONDS
-    old = _get(_pairing_key(uid))
+def _drop_code(uid: str) -> None:
+    """Makes the account's current pairing code worthless."""
+    old = c.table().delete_item(Key=_pairing_key(uid), ReturnValues="ALL_OLD").get("Attributes")
     if old:
         c.table().delete_item(Key=_pair_key(old["hash"]))
+
+
+def _blocked(uid: str) -> bool:
+    item = _get(_block_key(uid))
+    return bool(item) and item["ttl"] > time.time()
+
+
+def block(uid: str) -> None:
+    """The account was turned off or removed: its computer stops now, and it can't connect one again."""
+    c.table().put_item(Item={**_block_key(uid), "ttl": int(time.time()) + BLOCK_SECONDS})
+    forget(uid)
+
+
+def unblock(uid: str) -> None:
+    c.table().delete_item(Key=_block_key(uid))
+
+
+def start_pairing(uid: str) -> dict:
+    if _blocked(uid):
+        raise NotLinked()
+    code = "".join(secrets.choice(CODE_CHARS) for _ in range(8))
+    digest, expires = _hash(code), int(time.time()) + CODE_SECONDS
+    _drop_code(uid)
     c.table().put_item(Item={**_pair_key(digest), "uid": uid, "expiresAt": expires, "ttl": expires})
     c.table().put_item(Item={**_pairing_key(uid), "hash": digest, "ttl": expires})
     return {"code": f"{code[:4]}-{code[4:]}",
@@ -139,6 +167,8 @@ def pair(body: dict) -> dict:
     if found["expiresAt"] <= time.time():  # DynamoDB removes expired items late
         raise bad
     uid, token = found["uid"], secrets.token_urlsafe(32)
+    if _blocked(uid):
+        raise bad
     digest, now = _hash(token), int(time.time())
     c.table().put_item(Item={**_link_key(digest), "uid": uid, "createdAt": c.now_iso()})
     old = c.table().put_item(ReturnValues="ALL_OLD", Item={
@@ -155,6 +185,7 @@ def pair(body: dict) -> dict:
 
 
 def disconnect(uid: str) -> dict:
+    _drop_code(uid)
     old = c.table().delete_item(Key=_resolve_key(uid), ReturnValues="ALL_OLD").get("Attributes")
     if old:
         c.table().delete_item(Key=_link_key(old["tokenHash"]))
@@ -164,11 +195,9 @@ def disconnect(uid: str) -> dict:
 
 def forget(uid: str) -> None:
     """Removes a person's computer and codes for good. Their jobs go with the rest of their data."""
-    link, pairing = _get(_resolve_key(uid)), _get(_pairing_key(uid))
-    if pairing:
-        c.table().delete_item(Key=_pair_key(pairing["hash"]))
+    _drop_code(uid)
+    link = c.table().delete_item(Key=_resolve_key(uid), ReturnValues="ALL_OLD").get("Attributes")
     if link:
-        c.table().delete_item(Key=_resolve_key(uid))
         c.table().delete_item(Key=_link_key(link["tokenHash"]))
 
 

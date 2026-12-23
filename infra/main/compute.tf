@@ -49,7 +49,7 @@ data "aws_iam_policy_document" "api" {
   }
   statement {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.media.arn}/users/*"]
+    resources = ["${aws_s3_bucket.media.arn}/users/*", "${aws_s3_bucket.media.arn}/uploads/*"]
   }
   statement {
     actions   = ["s3:ListBucket"]
@@ -133,12 +133,13 @@ data "aws_iam_policy_document" "worker" {
   }
   statement {
     actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${aws_s3_bucket.media.arn}/users/*"]
+    resources = ["${aws_s3_bucket.media.arn}/users/*", "${aws_s3_bucket.media.arn}/uploads/*"]
   }
   statement {
-    # The raw video from DaVinci Resolve is removed once the final one is stored.
+    # The raw video from DaVinci Resolve is removed once the final one is stored, and a final one that
+    # nobody waits for any more is removed too.
     actions   = ["s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.media.arn}/users/*/projects/*/uploads/*"]
+    resources = ["${aws_s3_bucket.media.arn}/uploads/*", "${aws_s3_bucket.media.arn}/users/*/projects/*/renders/*"]
   }
   statement {
     actions   = ["s3:ListBucket"]
