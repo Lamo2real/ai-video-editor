@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComputerOs, PairCode } from "../api/types";
+import resolveLogo from "../assets/logos/davinci-resolve.svg";
 import { useServices, errorMessage } from "../services";
 import { shortDate } from "../lib/format";
 import { isLinked } from "../lib/steps";
@@ -100,7 +101,7 @@ export function ConnectResolve({ link, variant }: Props) {
 
       <div className="conn-list" aria-busy={connection === null}>
         <div className="conn-row">
-          <span className="pmark pmark-resolve" aria-hidden>D</span>
+          <img className="pmark" src={resolveLogo} width={40} height={40} alt="" />
           <div className="conn-text">
             <strong>DaVinci Resolve</strong>
             {connection === null ? (
