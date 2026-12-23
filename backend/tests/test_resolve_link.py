@@ -462,6 +462,25 @@ def test_deleting_a_project_deletes_its_jobs(w, media):
     assert not w.jobs() and not [k for k in w.db.items if pid in k[1]]
 
 
+def test_a_video_waiting_for_the_computer_can_be_deleted(w, media):
+    token = w.pair()
+    pid = queue_render(w)
+    assert w.app("DELETE", f"/projects/{pid}") == (200, {"ok": True})
+    assert not w.jobs() and not [k for k in w.db.items if pid in k[1]]
+    assert w.next(token)["job"] is None
+    assert w.app("GET", f"/projects/{pid}")[0] == 404
+    assert w.app("DELETE", f"/projects/{pid}")[0] == 404
+
+
+def test_a_video_is_not_deleted_while_it_is_being_posted(w):
+    pid = make_project(w)
+    store.update(UID, pid, publications=[{"platform": "youtube", "status": "publishing"}])
+    status, body = w.app("DELETE", f"/projects/{pid}")
+    assert status == 409 and "being posted" in body["error"] and w.project(pid)
+    store.update(UID, pid, publications=[{"platform": "youtube", "status": "published"}])
+    assert w.app("DELETE", f"/projects/{pid}")[0] == 200 and not w.project(pid)
+
+
 # ---- from clips to a finished video --------------------------------------------------------------
 
 def generate(w, monkeypatch, pid):

@@ -4,6 +4,8 @@ import { useServices, errorMessage } from "../services";
 import { go } from "../router";
 import { Icon } from "../components/Icon";
 import { Notice, Button } from "../components/ui";
+import { MoreMenu } from "../components/MoreMenu";
+import { DeleteVideo } from "../components/DeleteVideo";
 import { sameEdl } from "../lib/draft";
 import { useActingAs } from "../lib/actingAs";
 import { STEPS, firstStep, isLinked, landing, reachable, stepState, type StepId } from "../lib/steps";
@@ -35,6 +37,7 @@ export function ProjectFlow({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<StepId>("clips");
   const [editingTitle, setEditingTitle] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const loaded = useRef(false);
   const [placed, setPlaced] = useState(false);
 
@@ -139,7 +142,20 @@ export function ProjectFlow({ id }: { id: string }) {
             {project.title}
           </button>
         )}
+        <MoreMenu label="More for this video">
+          {(close) => (
+            <>
+              <button type="button" role="menuitem" onClick={() => (close(), setEditingTitle(true))}>
+                <Icon name="edit" size={18} /> Rename
+              </button>
+              <button type="button" role="menuitem" className="is-danger" onClick={() => (close(), setDeleting(true))}>
+                <Icon name="trash" size={18} /> Delete
+              </button>
+            </>
+          )}
+        </MoreMenu>
       </div>
+      {deleting && <DeleteVideo project={project} onClose={() => setDeleting(false)} onDeleted={() => go({ name: "home" })} />}
 
       <nav className="stepbar" aria-label="Steps">
         <ol>

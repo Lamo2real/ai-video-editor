@@ -27,6 +27,23 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-23c",
+    date: "2026-12-23",
+    title: "Rename and delete your videos",
+    changes: [
+      {
+        kind: "added",
+        text: "The ... button on each video lets you open, rename or delete it. The same menu is next to the name inside a video.",
+        to: { name: "home" },
+        spot: ".video-grid .more",
+      },
+      {
+        kind: "added",
+        text: "You can delete a video while it is being made or waiting for your computer. The work stops first.",
+      },
+    ],
+  },
+  {
     id: "2026-12-23b",
     date: "2026-12-23",
     title: "Real platform logos",
