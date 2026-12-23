@@ -6,6 +6,8 @@ import { PlatformMark } from "../components/PlatformMark";
 import { useInstall } from "../components/InstallPrompt";
 import { DesktopDownload } from "../components/DesktopDownload";
 import { openWhatsNew } from "../components/WhatsNew";
+import { ConnectResolve } from "../components/ConnectResolve";
+import { useResolve } from "../lib/useResolve";
 import { ModelPicker } from "../components/ModelPicker";
 import { LATEST } from "../lib/releases";
 import { PLATFORM_NAME, shortDate } from "../lib/format";
@@ -24,6 +26,7 @@ export function Settings({ connected, error, onSignOut }: Props) {
   const [busy, setBusy] = useState<Platform | null>(null);
   const [problem, setProblem] = useState<string | null>(error ?? null);
   const install = useInstall();
+  const resolve = useResolve(10000);
 
   useEffect(() => {
     api.listConnections().then(setConnections, (e) => setProblem(errorMessage(e)));
@@ -73,6 +76,14 @@ export function Settings({ connected, error, onSignOut }: Props) {
       {problem && <Notice>{problem}</Notice>}
 
       <ModelPicker />
+
+      <div className="settings-section" id="davinci">
+        <div className="section-head">
+          <h2>DaVinci Resolve</h2>
+          <p className="muted">Your videos are edited here, on your own computer. Connect it once.</p>
+        </div>
+        <ConnectResolve link={resolve} variant="row" />
+      </div>
 
       <div className="settings-section">
         <div className="section-head">

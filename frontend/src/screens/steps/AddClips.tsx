@@ -291,7 +291,7 @@ export function AddClips({ project, setProject, goTo }: StepProps) {
           variant="primary"
           size="lg"
           disabled={!canContinue}
-          onClick={() => goTo(2)}
+          onClick={() => goTo("make")}
         >
           {uploading ? "Uploading your clips" : "Next: make my video"}
         </Button>

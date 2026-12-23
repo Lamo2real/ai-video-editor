@@ -3,7 +3,7 @@ import type { StepProps } from "../ProjectFlow";
 import { useServices, errorMessage } from "../../services";
 import { Button, Notice } from "../../components/ui";
 import { Progress } from "./Progress";
-import { Player } from "./Review";
+import { Player, useRenderUrl } from "./Review";
 
 type Take = { blob: Blob; url: string; type: string };
 
@@ -12,13 +12,16 @@ function pickMime() {
   return options.find((m) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(m)) ?? "";
 }
 
-export function Voiceover({ project, setProject, goTo }: StepProps) {
+export function Voiceover(props: StepProps) {
+  const { project, setProject, goTo } = props;
+  const url = useRenderUrl(project);
   const { api } = useServices();
   const video = useRef<HTMLVideoElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const [recording, setRecording] = useState(false);
   const [take, setTake] = useState<Take | null>(null);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const supported = typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
@@ -66,7 +69,9 @@ export function Voiceover({ project, setProject, goTo }: StepProps) {
       const contentType = take.type.split(";")[0];
       const { uploadUrl } = await api.startVoiceover(project.id, contentType);
       await api.upload(uploadUrl, take.blob, contentType, () => {});
-      setProject(await api.completeVoiceover(project.id));
+      const p = await api.completeVoiceover(project.id);
+      setAdding(true);
+      setProject(p);
       setTake(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -77,7 +82,9 @@ export function Voiceover({ project, setProject, goTo }: StepProps) {
 
   async function remove() {
     setBusy(true);
+    setError(null);
     try {
+      setAdding(false);
       setProject(await api.deleteVoiceover(project.id));
     } catch (e) {
       setError(errorMessage(e));
@@ -89,8 +96,8 @@ export function Voiceover({ project, setProject, goTo }: StepProps) {
   if (project.status === "processing") {
     return (
       <div className="step-panel">
-        <div className="step-intro"><h2>Adding your voice</h2><p>Cutline cleans up your recording and mixes it into the video.</p></div>
-        <Progress project={project} />
+        <div className="step-intro"><h2>Updating your video</h2><p>Cutline cleans up your recording. DaVinci Resolve puts it in the video.</p></div>
+        <Progress {...props} kind={adding ? "voiceover" : undefined} />
       </div>
     );
   }
@@ -98,7 +105,7 @@ export function Voiceover({ project, setProject, goTo }: StepProps) {
   return (
     <div className="review">
       <div className="review-player">
-        <Player src={project.render?.url ?? ""} videoRef={video} muted={recording} />
+        <Player src={url} videoRef={video} muted={recording} />
         {recording && <p className="rec-badge" role="status"><span className="rec-dot" /> Recording</p>}
       </div>
       <div className="review-editor">
@@ -138,7 +145,7 @@ export function Voiceover({ project, setProject, goTo }: StepProps) {
               {project.voiceover && (
                 <Button variant="ghost" icon="trash" busy={busy} onClick={remove}>Remove voiceover</Button>
               )}
-              <Button variant="ghost" onClick={() => goTo(5)}>
+              <Button variant="ghost" onClick={() => goTo("done")}>
                 {project.voiceover ? "Next: finish" : "Skip, no voiceover"}
               </Button>
             </>

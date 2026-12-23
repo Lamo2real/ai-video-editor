@@ -4,60 +4,76 @@ import { useServices, errorMessage } from "../services";
 import { go } from "../router";
 import { Icon } from "../components/Icon";
 import { Notice, Button } from "../components/ui";
+import { sameEdl } from "../lib/draft";
+import { useActingAs } from "../lib/actingAs";
+import { STEPS, firstStep, isLinked, landing, reachable, stepState, type StepId } from "../lib/steps";
+import { useResolve, type ResolveLink } from "../lib/useResolve";
 import { AddClips } from "./steps/AddClips";
+import { ConnectStep } from "./steps/ConnectStep";
 import { MakeVideo } from "./steps/MakeVideo";
 import { Review } from "./steps/Review";
 import { Voiceover } from "./steps/Voiceover";
 import { Done } from "./steps/Done";
 import { Publish } from "./steps/Publish";
 
-export type StepId = 1 | 2 | 3 | 4 | 5 | 6;
-const STEPS: { id: StepId; label: string }[] = [
-  { id: 1, label: "Add clips" },
-  { id: 2, label: "Make video" },
-  { id: 3, label: "Check it" },
-  { id: 4, label: "Voiceover" },
-  { id: 5, label: "Done" },
-  { id: 6, label: "Post it" },
-];
-
 export const POLL_MS = 3000;
-
-function firstStep(p: Project): StepId {
-  if (!p.clips.some((c) => c.status === "uploaded")) return 1;
-  if (!p.render || p.status === "processing") return p.stage === "voiceover" ? 4 : 2;
-  return p.publications?.length ? 6 : 3;
-}
 
 export type StepProps = {
   project: Project;
   setProject: (p: Project) => void;
   goTo: (s: StepId) => void;
+  resolve: ResolveLink;
+  /** A computer with DaVinci Resolve is paired, even if it is asleep right now. */
+  linked: boolean;
+  /** The saved edit is newer than the video. */
+  unrendered: boolean;
 };
 
 export function ProjectFlow({ id }: { id: string }) {
   const { api } = useServices();
   const [project, setProjectState] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<StepId>(1);
+  const [step, setStep] = useState<StepId>("clips");
   const [editingTitle, setEditingTitle] = useState(false);
   const loaded = useRef(false);
+  const [placed, setPlaced] = useState(false);
 
   const setProject = useCallback((p: Project) => setProjectState(p), []);
 
+  // Videos of someone else are edited on their computer, which only they can see and connect.
+  const acting = useActingAs() !== null;
+  const processing = project?.status === "processing";
+  const resolve = useResolve(processing ? 5000 : step === "davinci" || step === "make" ? 10000 : null, !acting);
+  const linked = acting || isLinked(resolve.connection);
+  // The edit the current video was made from. When the saved edit moves on without a new video (DaVinci Resolve was
+  // not connected, or the work was cancelled), the person can still ask for the update.
+  const shown = useRef<{ at: string; edl: Project["edl"] } | null>(null);
+  const at = project?.render?.renderedAt;
+  if (project && !processing && at && shown.current?.at !== at) shown.current = { at, edl: project.edl };
+  const unrendered = !processing && shown.current !== null && !sameEdl(shown.current.edl, project?.edl ?? null);
+
+  // Where to start depends on the connection, so wait for the first answer about it too.
+  const [settled, setSettled] = useState(acting);
   useEffect(() => {
-    api.getProject(id).then(
-      (p) => {
-        setProjectState(p);
-        if (!loaded.current) setStep(firstStep(p));
-        loaded.current = true;
-      },
-      (e) => setError(errorMessage(e)),
-    );
+    const t = setTimeout(() => setSettled(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (resolve.connection || resolve.error) setSettled(true);
+  }, [resolve.connection, resolve.error]);
+
+  useEffect(() => {
+    api.getProject(id).then(setProjectState, (e) => setError(errorMessage(e)));
   }, [api, id]);
 
+  useEffect(() => {
+    if (!project || !settled || loaded.current) return;
+    loaded.current = true;
+    setStep(firstStep(project, linked));
+    setPlaced(true);
+  }, [project, settled, linked]);
+
   // Poll while the backend works on the video or is posting it.
-  const processing = project?.status === "processing";
   const posting = Boolean(project?.publications?.some((p) => p.status === "queued" || p.status === "publishing"));
   useEffect(() => {
     if (!processing && !posting) return;
@@ -67,12 +83,14 @@ export function ProjectFlow({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [api, id, processing, posting]);
 
-  // When a fresh video finishes, show it straight away.
-  const prevStatus = useRef(project?.status);
+  // When a fresh video finishes, show it straight away. A cancelled one leaves the person where they are.
+  const last = useRef(project);
   useEffect(() => {
-    if (prevStatus.current === "processing" && project?.status === "ready" && step === 2) setStep(3);
-    prevStatus.current = project?.status;
-  }, [project?.status, step]);
+    const before = last.current;
+    last.current = project;
+    const fresh = project?.render && project.render.renderedAt !== before?.render?.renderedAt;
+    if (before?.status === "processing" && project?.status === "ready" && fresh && step === "make") setStep("review");
+  }, [project, step]);
 
   if (error && !project) {
     return (
@@ -82,12 +100,10 @@ export function ProjectFlow({ id }: { id: string }) {
       </section>
     );
   }
-  if (!project) return <section className="flow" aria-busy="true"><div className="skeleton block" /></section>;
+  if (!project || !placed) return <section className="flow" aria-busy="true"><div className="skeleton block" /></section>;
 
-  const hasClips = project.clips.some((c) => c.status === "uploaded");
-  const reachable = (s: StepId) => s === 1 || (s === 2 ? hasClips : Boolean(project.render) && !processing);
-
-  const props: StepProps = { project, setProject, goTo: setStep };
+  const goTo = (s: StepId) => setStep(landing(s, linked));
+  const props: StepProps = { project, setProject, goTo, resolve, linked, unrendered };
 
   async function rename(title: string) {
     setEditingTitle(false);
@@ -127,17 +143,18 @@ export function ProjectFlow({ id }: { id: string }) {
 
       <nav className="stepbar" aria-label="Steps">
         <ol>
-          {STEPS.map((s) => {
-            const state = s.id === step ? "current" : s.id < step ? "done" : "todo";
+          {STEPS.map((s, i) => {
+            const state = stepState(s.id, step, linked);
             return (
               <li key={s.id} className={`step step-${state}`}>
                 <button
-                  disabled={!reachable(s.id) || s.id === step}
+                  disabled={!reachable(s.id, project, linked) || s.id === step}
                   aria-current={s.id === step ? "step" : undefined}
                   onClick={() => setStep(s.id)}
                 >
-                  <span className="step-dot">{state === "done" ? <Icon name="check" size={14} /> : s.id}</span>
+                  <span className="step-dot">{state === "done" ? <Icon name="check" size={14} /> : i + 1}</span>
                   <span className="step-label">{s.label}</span>
+                  {state === "done" && <span className="sr-only">, done</span>}
                 </button>
               </li>
             );
@@ -146,14 +163,19 @@ export function ProjectFlow({ id }: { id: string }) {
       </nav>
 
       {error && <Notice>{error}</Notice>}
+      {/* The last change failed, but the video from before is still there. */}
+      {project.status === "ready" && project.error && (step === "make" || step === "review" || step === "voiceover") && (
+        <Notice>{project.error}</Notice>
+      )}
 
       <div className="flow-body">
-        {step === 1 && <AddClips {...props} />}
-        {step === 2 && <MakeVideo {...props} />}
-        {step === 3 && <Review {...props} />}
-        {step === 4 && <Voiceover {...props} />}
-        {step === 5 && <Done {...props} />}
-        {step === 6 && <Publish {...props} />}
+        {step === "clips" && <AddClips {...props} />}
+        {step === "davinci" && <ConnectStep {...props} />}
+        {step === "make" && <MakeVideo {...props} />}
+        {step === "review" && <Review {...props} />}
+        {step === "voiceover" && <Voiceover {...props} />}
+        {step === "done" && <Done {...props} />}
+        {step === "publish" && <Publish {...props} />}
       </div>
     </section>
   );

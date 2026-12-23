@@ -27,6 +27,41 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-23a",
+    date: "2026-12-23",
+    title: "Your videos are now edited in DaVinci Resolve",
+    changes: [
+      {
+        kind: "changed",
+        text: "All editing now happens in DaVinci Resolve Studio on your own computer. You need to connect it before you can make or change a video. It has to be the paid Studio edition.",
+        to: { name: "settings" },
+        spot: "#davinci",
+      },
+      {
+        kind: "added",
+        text: "A DaVinci step between Add clips and Make video. Connect once from the desktop app or with one command, and the step is done for every video after that.",
+      },
+      {
+        kind: "added",
+        text: "Ask AI on Check it. Write what you want changed, like warmer colors or faster cuts, and the AI has DaVinci Resolve do it.",
+      },
+      {
+        kind: "changed",
+        text: "Pick your AI editor right on Make video: Claude Opus 5.6 or GPT-6.3 Astra. The older models are gone.",
+        to: { name: "settings" },
+        spot: "#ai-editor",
+      },
+      {
+        kind: "added",
+        text: "See how far your video is in percent, what to do when your computer is offline, and cancel at any time.",
+      },
+      {
+        kind: "changed",
+        text: "Buttons react when you press them, with a soft ripple of light and a small spring.",
+      },
+    ],
+  },
+  {
     id: "2026-12-20a",
     date: "2026-12-20",
     title: "Tell the AI what you want",

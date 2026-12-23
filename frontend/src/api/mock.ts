@@ -11,6 +11,7 @@ import type {
   Models,
   Platform,
   Project,
+  ResolveConnection,
   Segment,
   Stats,
 } from "./types";
@@ -37,36 +38,22 @@ export function createMockApi(): Api {
     return stores.get(who)!;
   };
   const models: Models = {
-    selected: "global.openai.gpt-6.3-astra",
-    default: "global.openai.gpt-6.3-astra",
-    fallback: "global.anthropic.claude-fable-5-1",
+    selected: "global.anthropic.claude-opus-5-6",
+    default: "global.anthropic.claude-opus-5-6",
+    fallback: "global.openai.gpt-6.3-astra",
     models: [
+      {
+        id: "global.anthropic.claude-opus-5-6",
+        name: "Claude Opus 5.6",
+        maker: "Anthropic",
+        note: "Careful, detailed edits. Follows your description closely.",
+        available: true,
+      },
       {
         id: "global.openai.gpt-6.3-astra",
         name: "GPT-6.3 Astra",
         maker: "OpenAI",
-        note: "OpenAI's newest flagship. Sees your frames and plans the whole edit.",
-        available: true,
-      },
-      {
-        id: "global.anthropic.claude-fable-5-2",
-        name: "Claude Fable 5.2",
-        maker: "Anthropic",
-        note: "Anthropic's most capable model. Careful, detailed edits.",
-        available: true,
-      },
-      {
-        id: "global.anthropic.claude-opus-5-5",
-        name: "Claude Opus 5.5",
-        maker: "Anthropic",
-        note: "Strong all-rounder, a little faster.",
-        available: false,
-      },
-      {
-        id: "global.anthropic.claude-fable-5-1",
-        name: "Claude Fable 5.1",
-        maker: "Anthropic",
-        note: "The model Cutline used first. Also the backup when another model is unavailable.",
+        note: "OpenAI's flagship. Sees your frames and plans the whole edit.",
         available: true,
       },
     ],
@@ -211,19 +198,92 @@ export function createMockApi(): Api {
     };
   }
 
-  /** Walks a project through the processing stages, like the real pipeline. */
+  // ---- DaVinci Resolve -----------------------------------------------------------------------------
+  const NO_RESOLVE: ResolveConnection = {
+    status: "not_connected",
+    machine: null,
+    os: null,
+    resolveVersion: null,
+    problem: null,
+    connectedAt: null,
+    lastSeenAt: null,
+  };
+  let resolve = { ...NO_RESOLVE };
+  let pairing = 0;
+  /**
+   * Demo data: localStorage "cutline.fakeResolve" shows a state. "connected" starts connected; "offline" and
+   * "needs_attention" apply while connected; "expired" gives codes that run out after 4 seconds and never pair.
+   */
+  const fake = () => localStorage.getItem("cutline.fakeResolve");
+  const link = () => {
+    resolve = {
+      status: "connected",
+      machine: "Studio Mac",
+      os: "mac",
+      resolveVersion: "20.3",
+      problem: null,
+      connectedAt: now(),
+      lastSeenAt: now(),
+    };
+  };
+  if (fake() === "connected") link();
+  const resolveNow = (): ResolveConnection => {
+    if (resolve.status === "not_connected") return { ...resolve };
+    if (fake() === "offline")
+      return { ...resolve, status: "offline", lastSeenAt: new Date(Date.now() - 7 * 60000).toISOString() };
+    if (fake() === "needs_attention")
+      return {
+        ...resolve,
+        status: "needs_attention",
+        problem:
+          'Open DaVinci Resolve Studio. Then set "External scripting using" to Local in Preferences > System > General.',
+      };
+    return { ...resolve, lastSeenAt: now() };
+  };
+  const ownOnly = () => {
+    if (actingAs())
+      throw new ApiError(
+        "Switch back to your own account to do this. Posting and connected accounts belong to the person themselves.",
+        403,
+      );
+  };
+  const needResolve = () => {
+    if (!actingAs() && resolve.status === "not_connected")
+      throw new ApiError("Connect DaVinci Resolve first.", 409);
+  };
+
+  const TAIL: Project["stage"][] = ["waiting", "building", "rendering", "uploading", "checking"];
+  const runs = new Map<string, number>(); // project id -> number of its latest run, so a cancelled run stops
+
+  /** Walks a project through the processing stages, like the real pipeline and the person's computer. */
   async function process(
     id: string,
     stages: Project["stage"][],
     after: (p: Project) => void,
+    onStage: (p: Project, stage: Project["stage"]) => void = () => {},
   ) {
     const p = get(id);
+    const run = (runs.get(id) ?? 0) + 1;
+    runs.set(id, run);
+    const stopped = () => runs.get(id) !== run;
     p.status = "processing";
     p.error = null;
-    for (const stage of stages) {
+    for (const stage of [...stages, ...TAIL]) {
       p.stage = stage;
+      p.progress = null;
       p.updatedAt = now();
-      await wait(2500);
+      onStage(p, stage);
+      if (stage === "building" || stage === "rendering" || stage === "uploading") {
+        for (let i = 0; i <= 10; i++) {
+          p.progress = i * 10;
+          await wait(stage === "rendering" ? 450 : 220);
+          if (stopped()) return;
+        }
+      } else {
+        await wait(2000);
+        while (stage === "waiting" && !stopped() && !actingAs() && resolveNow().status !== "connected") await wait(500);
+      }
+      if (stopped()) return;
     }
     after(p);
     const first = p.clips.find((c) => c.url);
@@ -238,6 +298,7 @@ export function createMockApi(): Api {
     };
     p.status = "ready";
     p.stage = null;
+    p.progress = null;
     p.updatedAt = now();
   }
 
@@ -490,6 +551,32 @@ export function createMockApi(): Api {
   }
 
   return {
+    async getResolve() {
+      ownOnly();
+      await wait(150);
+      return resolveNow();
+    },
+    async pairResolve() {
+      ownOnly();
+      await wait(400);
+      const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const raw = Array.from({ length: 8 }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
+      const expires = fake() === "expired";
+      window.clearTimeout(pairing);
+      // Nobody runs the command in a demo: the computer "answers" by itself after a few seconds.
+      if (!expires) pairing = window.setTimeout(link, 6000);
+      return {
+        code: `${raw.slice(0, 4)}-${raw.slice(4)}`,
+        expiresAt: new Date(Date.now() + (expires ? 4000 : 600000)).toISOString(),
+      };
+    },
+    async disconnectResolve() {
+      ownOnly();
+      await wait(250);
+      window.clearTimeout(pairing);
+      resolve = { ...NO_RESOLVE };
+      return resolveNow();
+    },
     async listConnections() {
       if (actingAs())
         throw new ApiError(
@@ -668,6 +755,10 @@ export function createMockApi(): Api {
         voiceover: null,
         suggestedCaption: null,
         publications: [],
+        progress: null,
+        ops: [],
+        messages: [],
+        warnings: [],
       };
       bag().set(p.id, p);
       return clone(p);
@@ -762,11 +853,14 @@ export function createMockApi(): Api {
       const p = get(id);
       if (!p.clips.some((c) => c.status === "uploaded"))
         throw new ApiError("Add at least one clip first.", 400);
-      void process(id, ["transcribing", "planning", "rendering"], (q) => {
+      needResolve();
+      void process(id, ["transcribing", "planning"], (q) => {
         q.edl = buildEdl(q);
         q.planModel =
           models.models.find((m) => m.id === models.selected)?.name ?? null;
         q.userEdited = false;
+        q.ops = [];
+        q.warnings = [];
         q.suggestedCaption =
           "The 5 things I would never live without in my apartment. Number 3 changed everything.\n\n#apartment #homesetup #minimalism";
       });
@@ -780,7 +874,8 @@ export function createMockApi(): Api {
       return touch(p);
     },
     async render(id) {
-      void process(id, ["rendering"], () => {});
+      needResolve();
+      void process(id, [], () => {});
       await wait(50);
       return clone(get(id));
     },
@@ -788,19 +883,63 @@ export function createMockApi(): Api {
       return { uploadUrl: `mock://${id}/voiceover` };
     },
     async completeVoiceover(id) {
+      needResolve();
       const url = blobs.get(`mock://${id}/voiceover`) ?? "";
       void process(
         id,
-        ["voiceover", "rendering"],
+        ["voiceover"],
         (q) => (q.voiceover = { url }),
       );
       await wait(50);
       return clone(get(id));
     },
     async deleteVoiceover(id) {
-      void process(id, ["rendering"], (q) => (q.voiceover = null));
+      if (resolve.status === "not_connected" && !actingAs()) {
+        get(id).voiceover = null;
+        return touch(get(id));
+      }
+      void process(id, [], (q) => (q.voiceover = null));
       await wait(50);
       return clone(get(id));
+    },
+    async prompt(id, raw) {
+      const p = get(id);
+      const text = raw.trim();
+      if (!text || text.length > 2000) throw new ApiError("Write what to change, in up to 2000 characters.", 400);
+      if (!p.edl || p.status === "processing") throw new ApiError("Wait until your video is ready.", 409);
+      needResolve();
+      const say = (role: "user" | "assistant", words: string, model: string | null) =>
+        (p.messages = [...(p.messages ?? []), { id: uid(), role, text: words, at: now(), model }].slice(-40));
+      say("user", text, null);
+      const model = models.models.find((m) => m.id === models.selected)?.name ?? null;
+      void process(
+        id,
+        ["planning"],
+        (q) => {
+          q.planModel = model;
+          // Demo data: ask for something with "stabilize" to see a warning.
+          q.warnings = /stabili[sz]e/i.test(text)
+            ? ["DaVinci Resolve could not stabilize shot 2, because the shot is too short."]
+            : [];
+        },
+        (q, stage) => {
+          if (stage !== "waiting") return;
+          q.edl!.segments.forEach((s) => (s.zoom = { ...s.zoom, to: Math.min(1.4, s.zoom.to + 0.06) }));
+          q.ops = [...(q.ops ?? []), { do: "item", shot: "all", call: "SetCDL", args: [] }];
+          say("assistant", "Done. I warmed up the colors in every shot and pushed in a little closer. Your captions and sounds are the same.", model);
+        },
+      );
+      await wait(50);
+      return clone(p);
+    },
+    async cancel(id) {
+      await wait(200);
+      const p = get(id);
+      runs.set(id, (runs.get(id) ?? 0) + 1);
+      p.status = p.render ? "ready" : "draft";
+      p.stage = null;
+      p.progress = null;
+      return touch(p);
     },
   };
 }

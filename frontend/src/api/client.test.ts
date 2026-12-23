@@ -103,3 +103,24 @@ describe("createHttpApi, Phase 2", () => {
     expect(call(1)).toMatchObject({ url: "/api/stats", method: "GET" });
   });
 });
+
+describe("createHttpApi, DaVinci Resolve", () => {
+  it("reads, pairs and removes the connection, and sends prompts", async () => {
+    const fetchImpl = vi.fn(async () => json(200, { status: "connected" }));
+    const api = createHttpApi("/api", async () => "t", fetchImpl as unknown as typeof fetch);
+    expect(await api.getResolve()).toEqual({ status: "connected" });
+    await api.pairResolve();
+    await api.disconnectResolve();
+    await api.prompt("p1", "Warmer colors");
+    await api.cancel("p1");
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([u, i]) => `${i.method} ${u}`)).toEqual([
+      "GET /api/resolve",
+      "POST /api/resolve/pair",
+      "DELETE /api/resolve",
+      "POST /api/projects/p1/prompt",
+      "POST /api/projects/p1/cancel",
+    ]);
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({ text: "Warmer colors" });
+  });
+});

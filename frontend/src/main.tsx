@@ -6,6 +6,7 @@ import { CognitoAuth, MockAuth } from "./auth/cognito";
 import { createHttpApi } from "./api/client";
 import { createMockApi } from "./api/mock";
 import { ServicesContext, type Services } from "./services";
+import { startPressFx } from "./lib/pressFx";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
@@ -38,6 +39,7 @@ async function start() {
   }
 }
 
+startPressFx();
 void start();
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {

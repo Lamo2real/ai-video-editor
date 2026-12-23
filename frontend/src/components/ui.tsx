@@ -7,9 +7,11 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: "md" | "lg";
   icon?: IconName;
   busy?: boolean;
+  /** The action just worked: the icon turns into a check. */
+  done?: boolean;
 };
 
-export function Button({ variant = "secondary", size = "md", icon, busy, children, className = "", disabled, ...rest }: ButtonProps) {
+export function Button({ variant = "secondary", size = "md", icon, busy, done, children, className = "", disabled, ...rest }: ButtonProps) {
   return (
     <button
       className={`btn btn-${variant} btn-${size} ${busy ? "is-busy" : ""} ${className}`}
@@ -17,7 +19,13 @@ export function Button({ variant = "secondary", size = "md", icon, busy, childre
       aria-busy={busy || undefined}
       {...rest}
     >
-      {busy ? <span className="spinner" aria-hidden /> : icon ? <Icon name={icon} /> : null}
+      {busy ? (
+        <span className="spinner" aria-hidden />
+      ) : done ? (
+        <span className="check-morph"><Icon name="check" /></span>
+      ) : icon ? (
+        <Icon name={icon} />
+      ) : null}
       {children && <span>{children}</span>}
     </button>
   );
@@ -42,10 +50,10 @@ export function StatusChip({ status }: { status: ProjectStatus }) {
   return <span className={`chip chip-${status}`}>{STATUS_TEXT[status]}</span>;
 }
 
-export function Notice({ tone = "error", children }: { tone?: "error" | "info"; children: ReactNode }) {
+export function Notice({ tone = "error", children }: { tone?: "error" | "info" | "alert"; children: ReactNode }) {
   return (
     <div className={`notice notice-${tone}`} role={tone === "error" ? "alert" : "status"}>
-      <Icon name={tone === "error" ? "alert" : "check"} />
+      <Icon name={tone === "info" ? "check" : "alert"} />
       <div>{children}</div>
     </div>
   );

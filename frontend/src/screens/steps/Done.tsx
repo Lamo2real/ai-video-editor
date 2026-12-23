@@ -4,7 +4,7 @@ import { useServices, errorMessage } from "../../services";
 import { go } from "../../router";
 import { Button, Notice } from "../../components/ui";
 import { Icon } from "../../components/Icon";
-import { Player } from "./Review";
+import { Player, useRenderUrl } from "./Review";
 
 function fileName(title: string) {
   return `${title.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "video"}.mp4`;
@@ -14,7 +14,7 @@ export function Done({ project, goTo }: StepProps) {
   const { api } = useServices();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const url = project.render?.url ?? "";
+  const url = useRenderUrl(project);
 
   async function newVideo() {
     setBusy(true);
@@ -40,7 +40,7 @@ export function Done({ project, goTo }: StepProps) {
         </div>
         {error && <Notice>{error}</Notice>}
         <div className="step-actions">
-          <Button variant="primary" size="lg" icon="send" disabled={!url} onClick={() => goTo(6)}>
+          <Button variant="primary" size="lg" icon="send" disabled={!url} onClick={() => goTo("publish")}>
             Post to my accounts
           </Button>
           <a className={`btn btn-secondary btn-lg ${url ? "" : "is-disabled"}`} href={project.render?.downloadUrl || url || undefined} download={fileName(project.title)} aria-disabled={!url}>

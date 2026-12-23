@@ -70,8 +70,8 @@ export function Home() {
           </div>
           <h2>Make your first video</h2>
           <p>
-            Add the clips you filmed on your phone, in the order you filmed them. Cutline picks the best moments,
-            cuts them short, and adds zooms, sounds and captions.
+            Add the clips you filmed on your phone, in the order you filmed them. The AI picks the best moments,
+            and DaVinci Resolve on your computer cuts them and adds zooms, sounds and captions.
           </p>
           <Button variant="primary" size="lg" icon="plus" onClick={create} busy={creating}>
             New video

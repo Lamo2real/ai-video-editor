@@ -7,7 +7,7 @@ import { Button, Notice } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { PlatformMark } from "../../components/PlatformMark";
 import { PLATFORM_NAME, compactNumber } from "../../lib/format";
-import { Player } from "./Review";
+import { Player, useRenderUrl } from "./Review";
 
 const MAX_CAPTION = 2200;
 
@@ -59,6 +59,7 @@ function PublicationRow({ pub }: { pub: Publication }) {
 
 export function Publish({ project, setProject }: StepProps) {
   const { api } = useServices();
+  const url = useRenderUrl(project);
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [caption, setCaption] = useState(project.suggestedCaption ?? "");
   const [picked, setPicked] = useState<Set<Platform>>(new Set());
@@ -110,7 +111,7 @@ export function Publish({ project, setProject }: StepProps) {
   return (
     <div className="review">
       <div className="review-player">
-        <Player src={project.render?.url ?? ""} />
+        <Player src={url} />
       </div>
       <div className="review-editor">
         <div className="step-intro">
@@ -196,7 +197,7 @@ export function Publish({ project, setProject }: StepProps) {
                 disabled={picked.size === 0 || !project.render || working}
                 onClick={post}
               >
-                Post now
+                {picked.size > 1 && picked.size === connectedCount ? `Post to all ${connectedCount} accounts` : "Post now"}
               </Button>
               {picked.size > 0 && (
                 <span className="muted small">
