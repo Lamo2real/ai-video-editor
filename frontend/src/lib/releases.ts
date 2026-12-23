@@ -27,6 +27,19 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    id: "2026-12-23b",
+    date: "2026-12-23",
+    title: "Real platform logos",
+    changes: [
+      {
+        kind: "changed",
+        text: "YouTube, Instagram, Facebook, TikTok and DaVinci Resolve now show their real logos instead of letters.",
+        to: { name: "settings" },
+        spot: "#accounts",
+      },
+    ],
+  },
+  {
     id: "2026-12-23a",
     date: "2026-12-23",
     title: "Your videos are now edited in DaVinci Resolve",

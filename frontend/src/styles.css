@@ -651,12 +651,8 @@ textarea.brief-box:disabled { opacity: 0.6; }
 .acting-bar .btn-primary { background: #fff; color: var(--accent); box-shadow: none; }
 .acting-bar .btn-primary:hover { background: rgb(255 255 255 / 0.88); }
 
-/* Platform letter marks */
-.pmark { display: inline-grid; place-items: center; flex: none; border-radius: 28%; font-weight: 700; line-height: 1; color: var(--text); background: #fff; border: 1px solid var(--line); letter-spacing: -0.02em; box-shadow: 0 2px 6px -3px rgb(22 26 34 / 0.25); }
-.pmark-youtube { background: #fdecea; border-color: #f6cbc6; color: #b3261e; }
-.pmark-instagram { background: #fbe9f3; border-color: #f0c6dd; color: #a3346f; }
-.pmark-facebook { background: #e8effd; border-color: #c7d6f8; color: #2a55b8; }
-.pmark-tiktok { background: #e6f5f4; border-color: #bfe3e1; color: #1d6f6b; }
+/* Platform logos */
+.pmark { flex: none; object-fit: contain; }
 
 /* Settings */
 .settings { display: grid; gap: var(--s7); max-width: 720px; }
@@ -871,7 +867,6 @@ a.link > .fx-layer, button.link > .fx-layer, .wn-show > .fx-layer, .money-source
 
 /* DaVinci Resolve connection */
 .resolve { display: grid; gap: var(--s4); min-width: 0; }
-.pmark-resolve { width: 40px; height: 40px; font-size: 18px; background: #e9eaf0; border-color: #cfd3de; color: #2c3140; }
 .conn-offline::before, .conn-needs_attention::before { background: var(--warn); }
 .conn-note.is-warn { color: var(--warn); }
 .conn-action { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }

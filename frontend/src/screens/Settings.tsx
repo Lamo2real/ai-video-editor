@@ -85,7 +85,7 @@ export function Settings({ connected, error, onSignOut }: Props) {
         <ConnectResolve link={resolve} variant="row" />
       </div>
 
-      <div className="settings-section">
+      <div className="settings-section" id="accounts">
         <div className="section-head">
           <h2>Connected accounts</h2>
           <p className="muted">Connect an account once. After that, Cutline can post your videos there and read how they do.</p>
