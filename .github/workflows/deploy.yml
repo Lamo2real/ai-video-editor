@@ -40,6 +40,9 @@ jobs:
           pip install -r backend/requirements-dev.txt
           cd backend && python -m pytest -q
 
+      - name: Test Cutline Link
+        run: cd link && python -m pytest -q
+
       - name: Build Lambda packages
         run: ./scripts/build_lambdas.sh
 
@@ -49,6 +52,10 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      # After the frontend build, which empties dist.
+      - name: Build Cutline Link
+        run: python3 link/build.py "$GITHUB_WORKSPACE/frontend/dist/cutline-link.pyz"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -73,10 +80,12 @@ jobs:
         run: |
           # Hashed assets are immutable; the shell files must always be revalidated.
           aws s3 sync . "s3://$WEB_BUCKET/" --delete --exclude index.html --exclude sw.js \
-            --exclude config.json --exclude manifest.webmanifest --exclude version.json --cache-control "public,max-age=31536000,immutable"
+            --exclude config.json --exclude manifest.webmanifest --exclude version.json --exclude cutline-link.pyz --cache-control "public,max-age=31536000,immutable"
           for f in index.html sw.js config.json manifest.webmanifest version.json; do
             [ -f "$f" ] && aws s3 cp "$f" "s3://$WEB_BUCKET/$f" --cache-control "no-cache"
           done
+          aws s3 cp cutline-link.pyz "s3://$WEB_BUCKET/cutline-link.pyz" --cache-control "no-cache" \
+            --content-type application/octet-stream
           aws cloudfront create-invalidation --distribution-id "$DIST_ID" \
-            --paths /index.html /sw.js /config.json /manifest.webmanifest /version.json > /dev/null
+            --paths /index.html /sw.js /config.json /manifest.webmanifest /version.json /cutline-link.pyz > /dev/null
           echo "Deployed to $APP_URL" >> "$GITHUB_STEP_SUMMARY"
