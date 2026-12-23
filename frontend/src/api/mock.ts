@@ -773,6 +773,8 @@ export function createMockApi(): Api {
       return touch(p);
     },
     async deleteProject(id) {
+      await wait(300);
+      runs.set(id, (runs.get(id) ?? 0) + 1); // stops the video if it is being made
       bag().delete(id);
     },
     async setBrief(id, brief) {

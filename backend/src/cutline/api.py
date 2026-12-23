@@ -59,13 +59,17 @@ def _project(uid: str, pid: str) -> dict:
 STALE_SECONDS = 75 * 60
 
 
+def _stale(p: dict) -> bool:
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(p["updatedAt"].replace("Z", "+00:00"))
+    return age.total_seconds() >= STALE_SECONDS
+
+
 def _not_busy(uid: str, p: dict) -> None:
     if p["status"] != "processing":
         return
     # The pipeline times out after an hour; a project stuck longer than that is treated as failed. A job that
     # waits for the person's computer may wait for days.
-    age = (datetime.now(timezone.utc) - datetime.fromisoformat(p["updatedAt"].replace("Z", "+00:00"))).total_seconds()
-    if age < STALE_SECONDS or resolve_link.is_open(uid, p):
+    if not _stale(p) or resolve_link.is_open(uid, p):
         raise HttpError(409, "The video is still being made. Wait until it is finished.")
 
 
@@ -129,7 +133,13 @@ def patch_project(uid, e, pid):
 
 
 def delete_project(uid, _e, pid):
-    _not_busy(uid, _project(uid, pid))
+    """Also works while the video is being made: that work is stopped first, since it can wait for days."""
+    p = _project(uid, pid)
+    # Posting reads the video file, so it has to finish first. A post stuck for over an hour never will.
+    if any(x["status"] in ("queued", "publishing") for x in p.get("publications") or []) and not _stale(p):
+        raise HttpError(409, "This video is being posted right now. Delete it when that is done.")
+    if p["status"] == "processing":
+        cancel(uid, _e, pid)
     store.delete(uid, pid)
     return {"ok": True}
 

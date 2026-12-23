@@ -30,7 +30,7 @@ All paths are under `/api` (same CloudFront origin as the app, so no CORS). Erro
 | POST | `/projects/{id}/reference` | `{ filename, contentType, size }` | `{ uploadUrl }` (an example video to copy the look of, up to 1 GB) |
 | POST | `/projects/{id}/reference/complete` | `{ duration? }` | `Project` (replaces any earlier example) |
 | DELETE | `/projects/{id}/reference` | | `Project` |
-| DELETE | `/projects/{id}` | | `{ ok: true }` |
+| DELETE | `/projects/{id}` | | `{ ok: true }` (stops the video if it is being made; 409 while it is being posted) |
 | POST | `/projects/{id}/clips` | `{ filename, contentType, size }` | `{ clip: Clip, uploadUrl }` (PUT the file to `uploadUrl` with the same `Content-Type`) |
 | POST | `/projects/{id}/clips/{clipId}/complete` | | `Project` |
 | PUT | `/projects/{id}/clips/order` | `{ clipIds: string[] }` | `Project` |

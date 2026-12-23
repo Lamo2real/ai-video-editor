@@ -62,7 +62,7 @@ def test_busy_project_rejects_changes(monkeypatch, status):
     from cutline.common import now_iso
     project = {"id": "abcdef123456", "title": "T", "status": status, "clips": [], "edl": None, "updatedAt": now_iso()}
     monkeypatch.setattr(api.store, "get", lambda uid, pid: project)
-    r = api.handler(_event("DELETE", "/projects/abcdef123456"), None)
+    r = api.handler(_event("PUT", "/projects/abcdef123456/edl", {}), None)
     assert r["statusCode"] == 409
 
 

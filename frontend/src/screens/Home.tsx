@@ -4,6 +4,8 @@ import { useServices, errorMessage } from "../services";
 import { go } from "../router";
 import { Button, Notice, StatusChip } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { MoreMenu } from "../components/MoreMenu";
+import { DeleteVideo } from "../components/DeleteVideo";
 import { useActingAs } from "../lib/actingAs";
 
 function defaultTitle() {
@@ -26,6 +28,9 @@ export function Home() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Project | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   useEffect(() => {
     api.listProjects().then(setProjects, (e) => setError(errorMessage(e)));
@@ -43,6 +48,29 @@ export function Home() {
     }
   }
 
+  async function rename(p: Project, title: string) {
+    setRenaming(null);
+    const t = title.trim();
+    if (!t || t === p.title) return;
+    setError(null);
+    setDone(null);
+    const show = (x: Project) => setProjects((list) => (list ?? []).map((y) => (y.id === x.id ? x : y)));
+    show({ ...p, title: t });
+    try {
+      show(await api.renameProject(p.id, t));
+    } catch (e) {
+      show(p);
+      setError(errorMessage(e));
+    }
+  }
+
+  function deleted(p: Project) {
+    setProjects((list) => (list ?? []).filter((x) => x.id !== p.id));
+    setDeleting(null);
+    setError(null);
+    setDone(`"${p.title}" was deleted.`);
+  }
+
   return (
     <section className="home">
       <div className="home-head">
@@ -53,6 +81,7 @@ export function Home() {
           </Button>
         )}
       </div>
+      {done && <Notice tone="info">{done}</Notice>}
       {error && <Notice>{error}</Notice>}
 
       {projects === null && !error && (
@@ -92,15 +121,50 @@ export function Home() {
                   )}
                 </div>
                 <div className="video-meta">
-                  <strong>{p.title}</strong>
+                  {renaming !== p.id && <strong>{p.title}</strong>}
                   <span className="muted">{when(p.updatedAt)}</span>
                   <StatusChip status={p.status} />
                 </div>
               </a>
+              {renaming === p.id ? (
+                <input
+                  className="card-rename"
+                  aria-label={`New name for ${p.title}`}
+                  defaultValue={p.title}
+                  maxLength={120}
+                  autoFocus
+                  onFocus={(e) => e.target.select()}
+                  onBlur={(e) => rename(p, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") {
+                      e.currentTarget.value = p.title; // leaving the field saves it, so put the old name back
+                      setRenaming(null);
+                    }
+                  }}
+                />
+              ) : (
+                <MoreMenu label={`More for ${p.title}`}>
+                  {(close) => (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => go({ name: "project", id: p.id })}>
+                        <Icon name="play" size={18} /> Open
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => (close(), setRenaming(p.id))}>
+                        <Icon name="edit" size={18} /> Rename
+                      </button>
+                      <button type="button" role="menuitem" className="is-danger" onClick={() => (close(), setDeleting(p))}>
+                        <Icon name="trash" size={18} /> Delete
+                      </button>
+                    </>
+                  )}
+                </MoreMenu>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {deleting && <DeleteVideo project={deleting} onClose={() => setDeleting(null)} onDeleted={() => deleted(deleting)} />}
     </section>
   );
 }
